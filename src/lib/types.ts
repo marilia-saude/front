@@ -56,6 +56,54 @@ export type EtapaCirurgia =
   | 'realizada'
   | 'faturamento'
 
+export type SolicitacaoStatus =
+  | 'pendente'
+  | 'em_analise'
+  | 'aguard_doc'
+  | 'autorizada'
+  | 'docs_enviados'
+  | 'docs_recebidos'
+  | 'realizada'
+  | 'faturada'
+  | 'negada'
+  | 'cancelada'
+
+export const SOLICITACAO_STATUS: SolicitacaoStatus[] = [
+  'pendente',
+  'em_analise',
+  'aguard_doc',
+  'autorizada',
+  'docs_enviados',
+  'docs_recebidos',
+  'realizada',
+  'faturada',
+  'negada',
+  'cancelada',
+]
+
+export interface SolicitacaoItem extends Cirurgia {
+  pacienteNome: string
+  medicoNome: string
+  convenio: string | null
+  diasNaEtapa: number
+  temAutorizacaoPendente: boolean
+  semaforo: { cor: 'verde' | 'amarelo' | 'vermelho'; motivo: string }
+}
+
+export interface SolicitacaoResumo {
+  totais: Record<SolicitacaoStatus, number>
+  total: number
+}
+
+export interface RealizadasResumo {
+  total: number
+  realizadas: number
+  faturadas: number
+  pagas: number
+  glosadas: number
+  alertas: number
+}
+
 export interface Cirurgia {
   id: string
   userId: string
@@ -67,6 +115,10 @@ export interface Cirurgia {
   etapa: EtapaCirurgia
   status: 'ativa' | 'concluida' | 'cancelada'
   observacoes: string | null
+  solicitacao: SolicitacaoStatus
+  tipo: 'eletiva' | 'urgencia'
+  dataRealizacao: string | null
+  cobranca: 'pendente' | 'faturada' | 'paga' | 'glosada'
 }
 
 export interface Autorizacao {

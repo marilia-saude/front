@@ -9,6 +9,9 @@ import type {
   Medico,
   OpmeItem,
   Paciente,
+  RealizadasResumo,
+  SolicitacaoItem,
+  SolicitacaoResumo,
   User,
 } from '@/lib/types'
 
@@ -181,13 +184,23 @@ export const api = {
     list: (filters: { etapa?: string; status?: string; medicoId?: string; pacienteId?: string } = {}) =>
       request<Cirurgia[]>(`/cirurgias${query(filters)}`),
     pipeline: () => request<{ etapas: string[]; totais: Record<string, number> }>('/cirurgias/pipeline'),
-    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null }) =>
+    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null; tipo?: string }) =>
       request<Cirurgia>('/cirurgias', { method: 'POST', body: JSON.stringify(input) }),
     advance: (id: string, etapa: string) =>
       request<Cirurgia>(`/cirurgias/${id}/avancar`, { method: 'PATCH', body: JSON.stringify({ etapa }) }),
     update: (id: string, input: Partial<Cirurgia>) =>
       request<Cirurgia>(`/cirurgias/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
     remove: (id: string) => request<{ message: string }>(`/cirurgias/${id}`, { method: 'DELETE' }),
+    solicitacoes: (filters: { search?: string; solicitacao?: string; medicoId?: string; hospital?: string; convenio?: string } = {}) =>
+      request<SolicitacaoItem[]>(`/cirurgias/solicitacoes${query(filters)}`),
+    solicitacoesResumo: () => request<SolicitacaoResumo>('/cirurgias/solicitacoes/resumo'),
+    setSolicitacao: (id: string, solicitacao: string) =>
+      request<Cirurgia>(`/cirurgias/${id}/solicitacao`, { method: 'PATCH', body: JSON.stringify({ solicitacao }) }),
+    setCobranca: (id: string, cobranca: string) =>
+      request<Cirurgia>(`/cirurgias/${id}/cobranca`, { method: 'PATCH', body: JSON.stringify({ cobranca }) }),
+    realizadas: (filters: { search?: string; medicoId?: string; hospital?: string; convenio?: string; cobranca?: string; alertas?: string } = {}) =>
+      request<SolicitacaoItem[]>(`/cirurgias/realizadas${query(filters)}`),
+    realizadasResumo: () => request<RealizadasResumo>('/cirurgias/realizadas/resumo'),
   },
 
   autorizacoes: {

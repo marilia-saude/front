@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/alert-dialog'
 import { api } from '@/lib/api'
-import type { Autorizacao, Cirurgia, Lancamento } from '@/lib/types'
+import type { Autorizacao, Lancamento } from '@/lib/types'
 import { modules, type ModuleKey } from '@/lib/modules'
 import { useAuth } from '@/stores/auth'
 
@@ -50,7 +50,6 @@ function fmtMoney(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
-const ETAPAS = ['solicitacao', 'autorizacao', 'opme', 'agendada', 'realizada', 'faturamento'] as const
 
 const adapters: Record<ModuleKey, Adapter> = {
   medicos: {
@@ -110,59 +109,13 @@ const adapters: Record<ModuleKey, Adapter> = {
     remove: (id) => api.pacientes.remove(id),
   },
   cirurgias: {
+    // Hub próprio em src/pages/Cirurgias.tsx — mantido aqui só como fallback tipado.
     queryKey: ['cirurgias'],
     fetch: () => api.cirurgias.list(),
-    rows: (c) => {
-      const cirurgia = c as unknown as Cirurgia
-      const etapaLabel = ETAPAS.includes(cirurgia.etapa as (typeof ETAPAS)[number])
-        ? cirurgia.etapa[0]!.toUpperCase() + cirurgia.etapa.slice(1)
-        : cirurgia.etapa
-      return [
-        cirurgia.procedimento,
-        fmtDate(cirurgia.dataPrevista),
-        cirurgia.hospital ?? '—',
-        <Badge key="e" variant={cirurgia.status === 'cancelada' ? 'destructive' : 'success'}>
-          {etapaLabel}
-        </Badge>,
-        cirurgia.id.slice(0, 8),
-        cirurgia.status,
-      ]
-    },
-    fields: [
-      { name: 'procedimento', label: 'Procedimento', required: true, placeholder: 'Ex.: Colecistectomia' },
-      { name: 'hospital', label: 'Hospital', placeholder: 'Nome do hospital' },
-      { name: 'dataPrevista', label: 'Data prevista', type: 'date' },
-      { name: 'pacienteId', label: 'ID do paciente', required: true, placeholder: 'Cole o id do paciente' },
-      { name: 'medicoId', label: 'ID do médico', required: true, placeholder: 'Cole o id do médico' },
-    ],
-    create: (v) =>
-      api.cirurgias.create({
-        procedimento: v['procedimento'] ?? '',
-        hospital: v['hospital'] || null,
-        dataPrevista: v['dataPrevista'] || null,
-        pacienteId: v['pacienteId'] ?? '',
-        medicoId: v['medicoId'] ?? '',
-      }),
-    remove: (id) => api.cirurgias.remove(id),
-    actions: (c, reload) => {
-      const cirurgia = c as unknown as Cirurgia
-      const index = ETAPAS.indexOf(cirurgia.etapa as (typeof ETAPAS)[number])
-      const next = index >= 0 && index < ETAPAS.length - 1 ? ETAPAS[index + 1] : null
-      if (!next || cirurgia.status !== 'ativa') return null
-      return (
-        <Button
-          key="adv"
-          size="sm"
-          variant="secondary"
-          onClick={async () => {
-            await api.cirurgias.advance(cirurgia.id, next)
-            reload()
-          }}
-        >
-          Avançar
-        </Button>
-      )
-    },
+    rows: () => [],
+    fields: [],
+    create: () => Promise.resolve(null),
+    remove: () => Promise.resolve(null),
   },
   autorizacoes: {
     queryKey: ['autorizacoes'],

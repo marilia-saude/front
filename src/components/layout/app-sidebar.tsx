@@ -9,9 +9,9 @@ type AppSidebarProps = {
   onNavigate?: () => void
 }
 
-// assistent não acessa o financeiro (espelha o controle da API).
+// assistent não acessa financeiro nem realizadas (cobrança) — espelha a API.
 const ROLE_HREF_DENY: Record<string, string[]> = {
-  assistent: ['/financeiro'],
+  assistent: ['/financeiro', '/realizadas'],
 }
 
 export function AppSidebar({ onNavigate }: AppSidebarProps) {

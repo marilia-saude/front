@@ -17,6 +17,7 @@ import { OpmePage } from '@/pages/Opme'
 import { AgendaPage } from '@/pages/Agenda'
 import { RelatoriosPage } from '@/pages/Relatorios'
 import { FinanceiroPage } from '@/pages/Financeiro'
+import { RealizadasPage } from '@/pages/Realizadas'
 import { GestaoPage } from '@/pages/Gestao'
 import { NotFoundPage } from '@/pages/NotFound'
 
@@ -85,6 +86,7 @@ export function App() {
             <Route path="/relatorios" element={<RelatoriosPage />} />
             <Route element={<RequireRole roles={['admin', 'user']} />}>
               <Route path="/financeiro" element={<FinanceiroPage />} />
+              <Route path="/realizadas" element={<RealizadasPage />} />
             </Route>
             <Route element={<RequireRole roles={['admin']} />}>
               <Route path="/gestao" element={<GestaoPage />} />

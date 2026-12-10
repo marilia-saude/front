@@ -101,3 +101,33 @@
     @apply font-heading;
   }
 }
+
+/* Exportar PDF: imprime só o conteúdo (print-area), sem sidebar/header. */
+@media print {
+  aside,
+  header,
+  .print-area ~ *,
+  nav {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .print-area {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  button,
+  select,
+  input {
+    display: none !important;
+  }
+  .print-area table,
+  .print-area dl {
+    display: block !important;
+  }
+}

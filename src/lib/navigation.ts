@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   BarChart3,
   CalendarDays,
   ClipboardCheck,
@@ -41,7 +42,13 @@ export const navItems: NavItem[] = [
     title: 'Cirurgias',
     href: '/cirurgias',
     icon: Scissors,
-    description: 'Acompanhamento de cirurgias do agendamento à alta.',
+    description: 'Solicitações: do pedido à autorização e agendamento.',
+  },
+  {
+    title: 'Realizadas',
+    href: '/realizadas',
+    icon: BadgeCheck,
+    description: 'Pós-operatório: realizadas, faturamento e cobrança.',
   },
   {
     title: 'Autorizações',
