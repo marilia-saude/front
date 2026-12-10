@@ -30,7 +30,7 @@ const EMPTY_FORM = { name: '', email: '', password: '', type: 'user' as UserType
 export function GestaoPage() {
   const queryClient = useQueryClient()
   const meId = useAuth((state) => state.user?.id)
-  const { data, isLoading } = useQuery({ queryKey: ['admin', 'users'], queryFn: () => api.users.list() })
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['admin', 'users'], queryFn: () => api.users.list() })
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<AdminUser | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
@@ -155,6 +155,22 @@ export function GestaoPage() {
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-sm text-muted-foreground">
                     Carregando…
+                  </td>
+                </tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-10">
+                    <EmptyState
+                      icon={UserCog}
+                      title="Não foi possível carregar os usuários"
+                      description="Verifique se a API está no ar e se sua sessão é de administrador. Tente novamente."
+                      className="py-10"
+                    />
+                    <div className="flex justify-center pb-8">
+                      <Button variant="outline" onClick={() => void refetch()}>
+                        Tentar novamente
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ) : users.length === 0 ? (
