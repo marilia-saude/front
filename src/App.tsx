@@ -17,6 +17,7 @@ import { OpmePage } from '@/pages/Opme'
 import { AgendaPage } from '@/pages/Agenda'
 import { RelatoriosPage } from '@/pages/Relatorios'
 import { FinanceiroPage } from '@/pages/Financeiro'
+import { GestaoPage } from '@/pages/Gestao'
 import { NotFoundPage } from '@/pages/NotFound'
 
 function SessionBootstrap({ children }: { children: ReactNode }) {
@@ -84,6 +85,9 @@ export function App() {
             <Route path="/relatorios" element={<RelatoriosPage />} />
             <Route element={<RequireRole roles={['admin', 'user']} />}>
               <Route path="/financeiro" element={<FinanceiroPage />} />
+            </Route>
+            <Route element={<RequireRole roles={['admin']} />}>
+              <Route path="/gestao" element={<GestaoPage />} />
             </Route>
           </Route>
         </Route>

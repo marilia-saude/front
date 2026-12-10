@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
-import { LifeBuoy, LogOut, Settings } from 'lucide-react'
+import { LifeBuoy, LogOut, Settings, ShieldCheck } from 'lucide-react'
 import { BrandLogo } from '@/components/brand-logo'
 import { navItems } from '@/lib/navigation'
 import { useAuth } from '@/stores/auth'
@@ -19,6 +19,7 @@ export function AppSidebar({ onNavigate }: AppSidebarProps) {
   const type = useAuth((state) => state.user?.type ?? 'user')
   const denied = ROLE_HREF_DENY[type] ?? []
   const visibleItems = navItems.filter((item) => !denied.includes(item.href))
+  const isAdmin = type === 'admin'
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -68,6 +69,42 @@ export function AppSidebar({ onNavigate }: AppSidebarProps) {
           })}
         </ul>
       </nav>
+
+      {isAdmin && (
+        <nav aria-label="Administração" className="px-3 pb-2">
+          <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-sidebar-foreground/50">
+            Administração
+          </p>
+          <Link
+            to="/gestao"
+            onClick={onNavigate}
+            aria-current={pathname === '/gestao' ? 'page' : undefined}
+            className={cn(
+              'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+              pathname === '/gestao'
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                : 'hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
+            )}
+          >
+            {pathname === '/gestao' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-sidebar-primary"
+              />
+            )}
+            <ShieldCheck
+              className={cn(
+                'size-4.5 shrink-0',
+                pathname === '/gestao'
+                  ? 'text-sidebar-primary'
+                  : 'text-sidebar-foreground/70 group-hover:text-sidebar-accent-foreground',
+              )}
+              aria-hidden="true"
+            />
+            Gestão de usuários
+          </Link>
+        </nav>
+      )}
 
       <div className="border-t border-sidebar-border p-3">
         <ul className="flex flex-col gap-0.5">

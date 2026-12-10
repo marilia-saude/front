@@ -16,6 +16,14 @@ export interface AuthSession {
   user: User
 }
 
+export type AdminUserStatus = 'active' | 'inactive' | 'blocked'
+
+export interface AdminUser extends User {
+  status: AdminUserStatus
+  emailVerified: boolean
+  createdAt: string
+}
+
 export interface Medico {
   id: string
   userId: string
