@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Bell, Loader2, LogOut, Menu, Search, UserRound } from 'lucide-react'
+import { Bell, Loader2, LogOut, Menu, Moon, Search, Sun, UserRound } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { navItems } from '@/lib/navigation'
 import { useAuth } from '@/stores/auth'
+import { useTheme } from '@/stores/theme'
 
 type AppHeaderProps = {
   userEmail: string
@@ -30,6 +31,8 @@ export function AppHeader({ userEmail, onOpenMenu }: AppHeaderProps) {
   const navigate = useNavigate()
   const logout = useAuth((state) => state.logout)
   const role = useAuth((state) => state.user?.type ?? 'user')
+  const theme = useTheme((state) => state.theme)
+  const toggleTheme = useTheme((state) => state.toggle)
   const [signingOut, setSigningOut] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -80,6 +83,16 @@ export function AppHeader({ userEmail, onOpenMenu }: AppHeaderProps) {
             className="h-9 w-72 bg-background pl-9 lg:w-80"
           />
         </div>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
+          title={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
+          onClick={toggleTheme}
+        >
+          {theme === 'dark' ? <Sun /> : <Moon />}
+        </Button>
 
         <Button variant="ghost" size="icon" aria-label="Notificações">
           <Bell />
