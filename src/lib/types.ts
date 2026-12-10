@@ -1,0 +1,113 @@
+export type UserType = 'user' | 'admin' | 'assistent'
+
+export interface User {
+  id: string
+  name: string
+  email: string
+  type: UserType
+  role?: UserType
+  plan: string
+  emailVerified?: boolean
+  status?: 'active' | 'inactive' | 'blocked'
+}
+
+export interface AuthSession {
+  token: string
+  user: User
+}
+
+export interface Medico {
+  id: string
+  userId: string
+  nome: string
+  crm: string
+  uf: string
+  especialidade: string
+  telefone: string | null
+  email: string | null
+  ativo: boolean
+}
+
+export interface Paciente {
+  id: string
+  userId: string
+  nome: string
+  cpf: string | null
+  dataNascimento: string | null
+  convenio: string | null
+  telefone: string | null
+  medicoId: string | null
+  observacoes: string | null
+}
+
+export type EtapaCirurgia =
+  | 'solicitacao'
+  | 'autorizacao'
+  | 'opme'
+  | 'agendada'
+  | 'realizada'
+  | 'faturamento'
+
+export interface Cirurgia {
+  id: string
+  userId: string
+  pacienteId: string
+  medicoId: string
+  procedimento: string
+  hospital: string | null
+  dataPrevista: string | null
+  etapa: EtapaCirurgia
+  status: 'ativa' | 'concluida' | 'cancelada'
+  observacoes: string | null
+}
+
+export interface Autorizacao {
+  id: string
+  userId: string
+  cirurgiaId: string
+  guia: string | null
+  convenio: string
+  status: 'pendente' | 'aprovada' | 'negada'
+  validade: string | null
+  observacoes: string | null
+}
+
+export interface OpmeItem {
+  id: string
+  userId: string
+  cirurgiaId: string
+  item: string
+  fornecedor: string | null
+  quantidade: number
+  status: 'solicitado' | 'aprovado' | 'entregue'
+}
+
+export interface Agendamento {
+  id: string
+  userId: string
+  cirurgiaId: string
+  data: string
+  sala: string | null
+  status: 'agendado' | 'realizado' | 'cancelado'
+  observacoes: string | null
+}
+
+export interface Lancamento {
+  id: string
+  userId: string
+  tipo: 'receita' | 'despesa'
+  valor: number
+  descricao: string
+  categoria: string | null
+  data: string
+  status: 'pago' | 'pendente'
+  cirurgiaId: string | null
+}
+
+export interface ArquivoInfo {
+  fileName: string
+  path: string
+  isDirectory: boolean
+  size: number
+  url: string | null
+}

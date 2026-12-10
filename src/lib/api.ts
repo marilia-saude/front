@@ -1,0 +1,227 @@
+import type {
+  Agendamento,
+  ArquivoInfo,
+  AuthSession,
+  Autorizacao,
+  Cirurgia,
+  Lancamento,
+  Medico,
+  OpmeItem,
+  Paciente,
+  User,
+} from '@/lib/types'
+
+const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+const API_PREFIX = `${BASE_URL}/api/v1`
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+  details: Record<string, unknown>
+
+  constructor(message: string, status: number, payload?: Envelope<unknown>) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = typeof payload?.code === 'string' ? payload.code : undefined
+    this.details = payload && typeof payload === 'object' ? { ...payload } : {}
+  }
+}
+
+function readToken(): string | null {
+  try {
+    const raw = localStorage.getItem('mm.auth')
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { state?: { token?: string | null } }
+    return parsed.state?.token ?? null
+  } catch {
+    return null
+  }
+}
+
+interface Envelope<T> {
+  success: boolean
+  data?: T
+  message?: string
+  code?: string
+  email?: string
+  [key: string]: unknown
+}
+
+const TECHNICAL =
+  /\b(fetch|network|econn|enotfound|etimedout|timeout|mongo|mongoose|undefined|null|typeerror|stack|socket|xhr|abort)\b/i
+
+function friendlyMessage(path: string, status: number, message?: string): string {
+  if (status === 401 && path === '/auth/login') return 'E-mail ou senha incorretos.'
+  if (status >= 500) return 'Tivemos um problema momentâneo. Tente de novo em instantes.'
+  if (status === 401) return 'Sua sessão expirou. Entre novamente.'
+  if (message && message.trim() && !TECHNICAL.test(message)) return message.trim()
+  if (status === 0) return 'Falha na conexão. Verifique sua internet e tente novamente.'
+  if (status === 400) return 'Confira os dados informados e tente novamente.'
+  if (status === 403) return 'Você não tem permissão para esta ação.'
+  if (status === 404) return 'Não encontramos o que você procura.'
+  if (status === 409) return 'Esse registro já existe.'
+  if (status === 429) return 'Muitas tentativas. Aguarde um instante e tente novamente.'
+  return 'Não foi possível concluir a solicitação.'
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = readToken()
+
+  let response: Response
+  try {
+    response = await fetch(`${API_PREFIX}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    })
+  } catch {
+    throw new ApiError(friendlyMessage(path, 0), 0)
+  }
+
+  const payload = (await response.json().catch(() => null)) as Envelope<T> | null
+
+  if (!response.ok || !payload?.success) {
+    throw new ApiError(
+      friendlyMessage(path, response.status, payload?.message),
+      response.status,
+      payload ?? undefined,
+    )
+  }
+
+  return payload.data as T
+}
+
+function query(params: Record<string, string | number | undefined | null>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue
+    search.set(key, String(value))
+  }
+  const encoded = search.toString()
+  return encoded ? `?${encoded}` : ''
+}
+
+export const api = {
+  auth: {
+    register: (input: { name: string; email: string; password: string }) =>
+      request<{ user: User; message: string; verificationSent: boolean; verificationUrl: string | null }>(
+        '/auth/register',
+        { method: 'POST', body: JSON.stringify(input) },
+      ),
+    login: (input: { email: string; password: string }) =>
+      request<AuthSession>('/auth/login', { method: 'POST', body: JSON.stringify(input) }),
+    verifyEmail: (token: string) =>
+      request<AuthSession>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
+    resendVerification: (email: string) =>
+      request<{ message: string; verificationUrl: string | null }>('/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    forgotPassword: (email: string) =>
+      request<{ message: string; resetUrl: string | null }>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    resetPassword: (input: { token: string; password: string }) =>
+      request<{ message: string }>('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+  },
+
+  users: {
+    me: () => request<User>('/users/me'),
+    deleteMe: () => request<{ message: string }>('/users/me', { method: 'DELETE' }),
+  },
+
+  medicos: {
+    list: (search?: string) => request<Medico[]>(`/medicos${query({ search })}`),
+    create: (input: { nome: string; crm: string; uf: string; especialidade: string; telefone?: string | null; email?: string | null }) =>
+      request<Medico>('/medicos', { method: 'POST', body: JSON.stringify(input) }),
+    update: (id: string, input: Partial<Medico>) =>
+      request<Medico>(`/medicos/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+    remove: (id: string) => request<{ message: string }>(`/medicos/${id}`, { method: 'DELETE' }),
+  },
+
+  pacientes: {
+    list: (search?: string) => request<Paciente[]>(`/pacientes${query({ search })}`),
+    create: (input: { nome: string; cpf?: string | null; dataNascimento?: string | null; convenio?: string | null; telefone?: string | null; medicoId?: string | null; observacoes?: string | null }) =>
+      request<Paciente>('/pacientes', { method: 'POST', body: JSON.stringify(input) }),
+    update: (id: string, input: Partial<Paciente>) =>
+      request<Paciente>(`/pacientes/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+    remove: (id: string) => request<{ message: string }>(`/pacientes/${id}`, { method: 'DELETE' }),
+  },
+
+  cirurgias: {
+    list: (filters: { etapa?: string; status?: string; medicoId?: string; pacienteId?: string } = {}) =>
+      request<Cirurgia[]>(`/cirurgias${query(filters)}`),
+    pipeline: () => request<{ etapas: string[]; totais: Record<string, number> }>('/cirurgias/pipeline'),
+    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null }) =>
+      request<Cirurgia>('/cirurgias', { method: 'POST', body: JSON.stringify(input) }),
+    advance: (id: string, etapa: string) =>
+      request<Cirurgia>(`/cirurgias/${id}/avancar`, { method: 'PATCH', body: JSON.stringify({ etapa }) }),
+    update: (id: string, input: Partial<Cirurgia>) =>
+      request<Cirurgia>(`/cirurgias/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+    remove: (id: string) => request<{ message: string }>(`/cirurgias/${id}`, { method: 'DELETE' }),
+  },
+
+  autorizacoes: {
+    list: (filters: { cirurgiaId?: string; status?: string } = {}) =>
+      request<Autorizacao[]>(`/autorizacoes${query(filters)}`),
+    create: (input: { cirurgiaId: string; convenio: string; guia?: string | null; observacoes?: string | null }) =>
+      request<Autorizacao>('/autorizacoes', { method: 'POST', body: JSON.stringify(input) }),
+    setStatus: (id: string, status: string) =>
+      request<Autorizacao>(`/autorizacoes/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    remove: (id: string) => request<{ message: string }>(`/autorizacoes/${id}`, { method: 'DELETE' }),
+  },
+
+  opme: {
+    list: (cirurgiaId?: string) => request<OpmeItem[]>(`/opme${query({ cirurgiaId })}`),
+    create: (input: { cirurgiaId: string; item: string; fornecedor?: string | null; quantidade?: number }) =>
+      request<OpmeItem>('/opme', { method: 'POST', body: JSON.stringify(input) }),
+    setStatus: (id: string, status: string) =>
+      request<OpmeItem>(`/opme/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    remove: (id: string) => request<{ message: string }>(`/opme/${id}`, { method: 'DELETE' }),
+  },
+
+  agenda: {
+    list: (cirurgiaId?: string) => request<Agendamento[]>(`/agenda${query({ cirurgiaId })}`),
+    create: (input: { cirurgiaId: string; data: string; sala?: string | null; observacoes?: string | null }) =>
+      request<Agendamento>('/agenda', { method: 'POST', body: JSON.stringify(input) }),
+    setStatus: (id: string, status: string) =>
+      request<Agendamento>(`/agenda/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    remove: (id: string) => request<{ message: string }>(`/agenda/${id}`, { method: 'DELETE' }),
+  },
+
+  financeiro: {
+    list: (filters: { tipo?: string; status?: string } = {}) =>
+      request<Lancamento[]>(`/financeiro${query(filters)}`),
+    resumo: () =>
+      request<{ receitasPagas: number; despesasPagas: number; saldo: number; pendente: number }>('/financeiro/resumo'),
+    create: (input: { tipo: string; valor: number; descricao: string; categoria?: string | null; data: string; status?: string; cirurgiaId?: string | null }) =>
+      request<Lancamento>('/financeiro', { method: 'POST', body: JSON.stringify(input) }),
+    setStatus: (id: string, status: string) =>
+      request<Lancamento>(`/financeiro/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    remove: (id: string) => request<{ message: string }>(`/financeiro/${id}`, { method: 'DELETE' }),
+  },
+
+  arquivos: {
+    list: (prefix?: string) => request<ArquivoInfo[]>(`/arquivos${query({ prefix })}`),
+    upload: (input: { nome: string; pasta?: string; contentType?: string; base64: string }) =>
+      request<{ path: string; url: string; bytes: number }>('/arquivos', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    update: (path: string, input: { novoNome?: string; novaPasta?: string; base64?: string; contentType?: string }) =>
+      request<{ path: string; url: string }>(`/arquivos${query({ path })}`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    remove: (path: string) =>
+      request<{ message: string; path: string }>(`/arquivos${query({ path })}`, { method: 'DELETE' }),
+  },
+}
