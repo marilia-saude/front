@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, FileText, Loader2, Package, Wallet } from 'lucide-react'
+import { CalendarDays, FileText, History, Loader2, Package, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -76,6 +76,13 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     queryFn: () => api.arquivos.list(`cirurgias/${cirurgiaId ?? ''}`),
     enabled: cirurgiaId !== null,
   })
+  const evolucoes = useQuery({
+    queryKey: ['evolucoes', cirurgiaId],
+    queryFn: () => api.cirurgias.evolucoes.list(cirurgiaId ?? ''),
+    enabled: cirurgiaId !== null,
+  })
+  const [novaEvolucao, setNovaEvolucao] = useState('')
+  const [savingEvolucao, setSavingEvolucao] = useState(false)
 
   const lancamentos = (financeiro.data ?? []).filter((l) => l.cirurgiaId === cirurgiaId)
 
@@ -111,8 +118,38 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     }
   }
 
-  async function uploadDoc() {
-    if (!cirurgiaId || !docFile) return
+  async function salvarEvolucao() {
+    if (!cirurgiaId || novaEvolucao.trim().length < 2) return
+    setSavingEvolucao(true)
+    try {
+      await api.cirurgias.evolucoes.create(cirurgiaId, novaEvolucao.trim())
+      setNovaEvolucao('')
+      await refresh()
+    } finally {
+      setSavingEvolucao(false)
+    }
+  }
+
+  async function salvarDados(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!cirurgiaId) return
+    setActing(true)
+    try {
+      const form = new FormData(event.currentTarget)
+      await api.cirurgias.update(cirurgiaId, {
+        guia: String(form.get('guia') ?? '') || null,
+        validadeAut: String(form.get('validadeAut') ?? '') || null,
+        envio: (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null,
+        repasse: String(form.get('repasse') ?? '') || null,
+        motivo: String(form.get('motivo') ?? '') || null,
+      } as Partial<import('@/lib/types').Cirurgia>)
+      await refresh()
+    } finally {
+      setActing(false)
+    }
+  }
+
+  async function uploadDoc() {    if (!cirurgiaId || !docFile) return
     setDocSending(true)
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -179,6 +216,68 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               <option value="glosada">Glosada</option>
             </select>
           </div>
+
+          <Section icon={<History className="size-4" />} title="Evolução do caso">
+            <div className="flex gap-2">
+              <Input
+                placeholder="Ex.: 07/12 - EM ANALISE NO CONVENIO (ME)"
+                className="h-9 bg-card"
+                value={novaEvolucao}
+                onChange={(e) => setNovaEvolucao(e.target.value)}
+              />
+              <Button disabled={novaEvolucao.trim().length < 2 || savingEvolucao} onClick={() => void salvarEvolucao()}>
+                {savingEvolucao ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Registrar'}
+              </Button>
+            </div>
+            {(evolucoes.data ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhum registro ainda.</p>
+            ) : (
+              <ol className="relative mt-1 flex flex-col gap-3 border-l pl-4">
+                {(evolucoes.data ?? []).map((e) => (
+                  <li key={e.id} className="relative text-sm">
+                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-success" aria-hidden="true" />
+                    <p>{e.texto}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {new Date(e.createdAt).toLocaleDateString('pt-BR')} · {e.autor}
+                      {e.automatica ? ' · automático' : ''}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Section>
+
+          <Section icon={<FileText className="size-4" />} title="Dados da solicitação">
+            <form onSubmit={(e) => void salvarDados(e)} className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="d-guia">Guia / Protocolo</Label>
+                <Input id="d-guia" name="guia" defaultValue={item.guia ?? ''} placeholder="Nº do aviso/protocolo" className="h-9 bg-card" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="d-validade">Validade da aut.</Label>
+                <Input id="d-validade" name="validadeAut" type="date" defaultValue={item.validadeAut ? item.validadeAut.slice(0, 10) : ''} className="h-9 bg-card" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="d-envio">Envio</Label>
+                <select id="d-envio" name="envio" defaultValue={item.envio ?? ''} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
+                  <option value="">—</option>
+                  <option value="plataforma">Plataforma</option>
+                  <option value="email">E-mail</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="d-repasse">Repasse</Label>
+                <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
+              </div>
+              <div className="col-span-2 flex flex-col gap-1.5">
+                <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
+                <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
+              </div>
+              <div className="col-span-2">
+                <Button type="submit" size="sm" disabled={acting}>Salvar dados</Button>
+              </div>
+            </form>
+          </Section>
 
           <Section icon={<FileText className="size-4" />} title="Autorizações">
             {(autorizacoes.data ?? []).length === 0 ? (

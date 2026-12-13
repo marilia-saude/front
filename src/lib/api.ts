@@ -4,7 +4,9 @@ import type {
   ArquivoInfo,
   AuthSession,
   Autorizacao,
+  Bloqueio,
   Cirurgia,
+  Evolucao,
   Lancamento,
   Medico,
   OpmeItem,
@@ -191,6 +193,11 @@ export const api = {
     update: (id: string, input: Partial<Cirurgia>) =>
       request<Cirurgia>(`/cirurgias/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
     remove: (id: string) => request<{ message: string }>(`/cirurgias/${id}`, { method: 'DELETE' }),
+    evolucoes: {
+      list: (cirurgiaId: string) => request<Evolucao[]>(`/cirurgias/${cirurgiaId}/evolucoes`),
+      create: (cirurgiaId: string, texto: string) =>
+        request<Evolucao>(`/cirurgias/${cirurgiaId}/evolucoes`, { method: 'POST', body: JSON.stringify({ texto }) }),
+    },
     solicitacoes: (filters: { search?: string; solicitacao?: string; medicoId?: string; hospital?: string; convenio?: string } = {}) =>
       request<SolicitacaoItem[]>(`/cirurgias/solicitacoes${query(filters)}`),
     solicitacoesResumo: () => request<SolicitacaoResumo>('/cirurgias/solicitacoes/resumo'),
@@ -229,6 +236,12 @@ export const api = {
     setStatus: (id: string, status: string) =>
       request<Agendamento>(`/agenda/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     remove: (id: string) => request<{ message: string }>(`/agenda/${id}`, { method: 'DELETE' }),
+    bloqueios: {
+      list: () => request<Bloqueio[]>('/agenda/bloqueios'),
+      create: (input: { data: string; turno?: string; motivo?: string | null }) =>
+        request<Bloqueio>('/agenda/bloqueios', { method: 'POST', body: JSON.stringify(input) }),
+      remove: (id: string) => request<{ message: string }>(`/agenda/bloqueios/${id}`, { method: 'DELETE' }),
+    },
   },
 
   financeiro: {

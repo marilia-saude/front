@@ -93,6 +93,7 @@ export interface SolicitacaoItem extends Cirurgia {
 export interface SolicitacaoResumo {
   totais: Record<SolicitacaoStatus, number>
   total: number
+  validadesVencendo: number
 }
 
 export interface RealizadasResumo {
@@ -119,6 +120,12 @@ export interface Cirurgia {
   tipo: 'eletiva' | 'urgencia'
   dataRealizacao: string | null
   cobranca: 'pendente' | 'faturada' | 'paga' | 'glosada'
+  guia: string | null
+  validadeAut: string | null
+  alertaValidade: string | null
+  envio: 'plataforma' | 'email' | null
+  repasse: string | null
+  motivo: string | null
 }
 
 export interface Autorizacao {
@@ -162,6 +169,27 @@ export interface Lancamento {
   data: string
   status: 'pago' | 'pendente'
   cirurgiaId: string | null
+}
+
+export interface Evolucao {
+  id: string
+  userId: string
+  cirurgiaId: string
+  texto: string
+  autor: string
+  automatica: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Bloqueio {
+  id: string
+  userId: string
+  data: string
+  turno: 'manha' | 'tarde' | 'dia'
+  motivo: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 export interface ArquivoInfo {

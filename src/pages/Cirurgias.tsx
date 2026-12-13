@@ -112,6 +112,11 @@ export function CirurgiasPage() {
       />
 
       <div className="print-area flex flex-col gap-5">
+        {(resumo.data?.validadesVencendo ?? 0) > 0 && (
+          <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+            Atenção: {resumo.data?.validadesVencendo} autorização(ões) vencida(s) ou vencendo em até 15 dias.
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {SOLICITACAO_STATUS.map((s) => (
             <button
@@ -249,6 +254,9 @@ export function CirurgiasPage() {
                         <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
                         {item.temAutorizacaoPendente && (
                           <p className="mt-1 text-xs text-amber-600">Aguard. convênio</p>
+                        )}
+                        {item.alertaValidade && (
+                          <p className="mt-1 text-xs font-medium text-red-600">{item.alertaValidade}</p>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
