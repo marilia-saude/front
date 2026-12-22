@@ -193,9 +193,23 @@ export interface Bloqueio {
 }
 
 export interface ArquivoInfo {
-  fileName: string
+  id: string
+  userId: string
+  ambiente: string
+  medicoId: string
+  pacienteId: string
+  prontuarioId: string | null
+  tipo: string
+  nomeOriginal: string
+  extensao: string
+  contentType: string
+  tamanho: number
+  hospital: string | null
+  data: string
+  observacoes: string | null
   path: string
-  isDirectory: boolean
-  size: number
-  url: string | null
+  cdnUrl: string
+  directUrl: string
+  createdAt: string
+  updatedAt: string
 }

@@ -257,18 +257,58 @@ export const api = {
   },
 
   arquivos: {
-    list: (prefix?: string) => request<ArquivoInfo[]>(`/arquivos${query({ prefix })}`),
-    upload: (input: { nome: string; pasta?: string; contentType?: string; base64: string }) =>
-      request<{ path: string; url: string; bytes: number }>('/arquivos', {
+    list: (filters: {
+      medicoId?: string
+      pacienteId?: string
+      prontuarioId?: string
+      tipo?: string
+      hospital?: string
+      ambiente?: string
+      medico?: string
+      paciente?: string
+      search?: string
+      dataInicio?: string
+      dataFim?: string
+      page?: number
+      limit?: number
+    } = {}) => request<ArquivoInfo[]>(`/arquivos${query(filters)}`),
+    get: (id: string) => request<ArquivoInfo>(`/arquivos/${id}`),
+    upload: (input: {
+      nomeOriginal: string
+      contentType?: string
+      base64: string
+      tipo: string
+      medicoId: string
+      pacienteId: string
+      prontuarioId?: string
+      hospital?: string
+      data?: string
+      observacoes?: string
+    }) =>
+      request<ArquivoInfo>('/arquivos', {
         method: 'POST',
         body: JSON.stringify(input),
       }),
-    update: (path: string, input: { novoNome?: string; novaPasta?: string; base64?: string; contentType?: string }) =>
-      request<{ path: string; url: string }>(`/arquivos${query({ path })}`, {
+    update: (
+      id: string,
+      input: {
+        nomeOriginal?: string
+        contentType?: string
+        base64?: string
+        tipo?: string
+        medicoId?: string
+        pacienteId?: string
+        prontuarioId?: string | null
+        hospital?: string | null
+        data?: string
+        observacoes?: string | null
+      },
+    ) =>
+      request<ArquivoInfo>(`/arquivos/${id}`, {
         method: 'PUT',
         body: JSON.stringify(input),
       }),
-    remove: (path: string) =>
-      request<{ message: string; path: string }>(`/arquivos${query({ path })}`, { method: 'DELETE' }),
+    remove: (id: string) =>
+      request<{ message: string; id: string; path: string }>(`/arquivos/${id}`, { method: 'DELETE' }),
   },
 }
