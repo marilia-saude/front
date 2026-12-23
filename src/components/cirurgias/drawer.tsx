@@ -72,9 +72,14 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     enabled: cirurgiaId !== null,
   })
   const docs = useQuery({
-    queryKey: ['arquivos', cirurgiaId],
-    queryFn: () => api.arquivos.list(`cirurgias/${cirurgiaId ?? ''}`),
-    enabled: cirurgiaId !== null,
+    queryKey: ['arquivos', 'cirurgia', cirurgiaId],
+    queryFn: () =>
+      api.arquivos.list({
+        medicoId: item?.medicoId,
+        pacienteId: item?.pacienteId,
+        limit: 100,
+      }),
+    enabled: Boolean(item),
   })
   const evolucoes = useQuery({
     queryKey: ['evolucoes', cirurgiaId],
@@ -149,7 +154,8 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     }
   }
 
-  async function uploadDoc() {    if (!cirurgiaId || !docFile) return
+  async function uploadDoc() {
+    if (!item || !docFile) return
     setDocSending(true)
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -159,10 +165,14 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
         reader.readAsDataURL(docFile)
       })
       await api.arquivos.upload({
-        nome: docFile.name,
-        pasta: `cirurgias/${cirurgiaId}`,
+        nomeOriginal: docFile.name,
         contentType: docFile.type || 'application/octet-stream',
         base64,
+        tipo: 'documento',
+        medicoId: item.medicoId,
+        pacienteId: item.pacienteId,
+        hospital: item.hospital ?? undefined,
+        data: new Date().toISOString().slice(0, 10),
       })
       setDocFile(null)
       await refresh()
@@ -361,15 +371,20 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
           </Section>
 
           <Section icon={<FileText className="size-4" />} title="Documentos">
-            {(docs.data ?? []).filter((d) => !d.isDirectory).length === 0 ? (
+            {(docs.data ?? []).length === 0 ? (
               <p className="text-sm text-muted-foreground">Nenhum documento anexado.</p>
             ) : (
               <ul className="flex flex-col gap-2">
-                {(docs.data ?? []).filter((d) => !d.isDirectory).map((d) => (
-                  <li key={d.path} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                    <span className="truncate">{d.fileName}</span>
-                    {d.url && (
-                      <a href={d.url} target="_blank" rel="noreferrer" className="font-medium text-success hover:underline">
+                {(docs.data ?? []).map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                    <span className="truncate" title={d.nomeOriginal}>
+                      {d.nomeOriginal}
+                      <span className="ml-1 text-xs text-muted-foreground">
+                        · {d.tipo} · {new Date(d.data).toLocaleDateString('pt-BR')}
+                      </span>
+                    </span>
+                    {d.cdnUrl && (
+                      <a href={d.cdnUrl} target="_blank" rel="noreferrer" className="font-medium text-success hover:underline">
                         Abrir
                       </a>
                     )}
