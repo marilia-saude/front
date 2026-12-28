@@ -41,10 +41,12 @@ export interface Paciente {
   userId: string
   nome: string
   cpf: string | null
+  carteirinha?: string | null
   dataNascimento: string | null
   convenio: string | null
   telefone: string | null
   medicoId: string | null
+  medicoNome?: string | null
   observacoes: string | null
 }
 
@@ -126,6 +128,7 @@ export interface Cirurgia {
   envio: 'plataforma' | 'email' | null
   repasse: string | null
   motivo: string | null
+  temOpme: boolean
 }
 
 export interface Autorizacao {
@@ -137,6 +140,14 @@ export interface Autorizacao {
   status: 'pendente' | 'aprovada' | 'negada'
   validade: string | null
   observacoes: string | null
+  pacienteId?: string | null
+  pacienteNome?: string | null
+  pacienteConvenio?: string | null
+  medicoId?: string | null
+  medicoNome?: string | null
+  procedimento?: string | null
+  dataPrevista?: string | null
+  cirurgiaSolicitacao?: string | null
 }
 
 export interface OpmeItem {
@@ -147,6 +158,9 @@ export interface OpmeItem {
   fornecedor: string | null
   quantidade: number
   status: 'solicitado' | 'aprovado' | 'entregue'
+  pacienteId?: string | null
+  pacienteNome?: string | null
+  procedimento?: string | null
 }
 
 export interface Agendamento {
@@ -157,6 +171,13 @@ export interface Agendamento {
   sala: string | null
   status: 'agendado' | 'realizado' | 'cancelado'
   observacoes: string | null
+  pacienteId?: string | null
+  pacienteNome?: string | null
+  pacienteConvenio?: string | null
+  medicoId?: string | null
+  medicoNome?: string | null
+  procedimento?: string | null
+  hospital?: string | null
 }
 
 export interface Lancamento {
@@ -169,6 +190,11 @@ export interface Lancamento {
   data: string
   status: 'pago' | 'pendente'
   cirurgiaId: string | null
+  pacienteId?: string | null
+  medicoId?: string | null
+  pacienteNome?: string | null
+  medicoNome?: string | null
+  procedimento?: string | null
 }
 
 export interface Evolucao {
@@ -185,9 +211,147 @@ export interface Evolucao {
 export interface Bloqueio {
   id: string
   userId: string
+  medicoId: string | null
+  medicoNome?: string | null
   data: string
+  dataInicio: string
+  dataFim: string
+  dataInicioLabel?: string | null
+  dataFimLabel?: string | null
   turno: 'manha' | 'tarde' | 'dia'
   motivo: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type RelatorioTipo = 'cirurgias' | 'financeiro' | 'autorizacoes' | 'geral'
+
+export interface RelatorioFiltros {
+  tipo?: RelatorioTipo
+  dataInicio?: string | null
+  dataFim?: string | null
+  medicoId?: string | null
+  pacienteId?: string | null
+}
+
+export interface RelatorioCirurgia {
+  numero: number
+  pacienteNome: string
+  pacienteCpf: string | null
+  pacienteCarteirinha: string | null
+  pacienteConvenio: string | null
+  pacienteTelefone: string | null
+  pacienteDataNascimento: string | null
+  medicoNome: string
+  medicoCrm: string
+  medicoUf: string
+  medicoEspecialidade: string
+  procedimento: string
+  hospital: string | null
+  tipo: string
+  solicitacao: string
+  status: string
+  etapa: string
+  dataPrevista: string | null
+  dataRealizacao: string | null
+  guia: string | null
+  validadeAut: string | null
+  envio: string | null
+  repasse: string | null
+  temOpme: boolean
+  cobranca: string
+  motivo: string | null
+  observacoes: string | null
+  opmeItens: Array<{ item: string; quantidade: number; status: string; fornecedor: string | null }>
+  autorizacoes: Array<{ convenio: string; guia: string | null; status: string; validade: string | null; observacoes: string | null }>
+  agendamentos: Array<{ data: string | null; sala: string | null; status: string; observacoes: string | null }>
+}
+
+export interface RelatorioFinanceiroItem {
+  data: string | null
+  descricao: string
+  tipo: string
+  valor: number
+  status: string
+  categoria: string | null
+  pacienteNome: string | null
+  medicoNome: string | null
+  procedimento: string | null
+}
+
+export interface RelatorioAutorizacaoItem {
+  dataSolicitacao: string | null
+  convenio: string
+  guia: string | null
+  status: string
+  validade: string | null
+  observacoes: string | null
+  pacienteNome: string
+  medicoNome: string
+  procedimento: string
+}
+
+export interface RelatorioResumo {
+  totalCirurgias: number
+  porSolicitacao: Record<string, number>
+  porCobranca: Record<string, number>
+  totalOpme: number
+  totalFinanceiro: number
+  receitas: number
+  despesas: number
+  saldo: number
+  pendente: number
+  totalAutorizacoes: number
+  autorizacoesPendentes: number
+  autorizacoesAprovadas: number
+  autorizacoesNegadas: number
+}
+
+export interface RelatorioDados {
+  tipo: RelatorioTipo
+  titulo: string
+  geradoEm: string
+  filtros: {
+    tipo: RelatorioTipo
+    dataInicio: string | null
+    dataFim: string | null
+    medicoId: string | null
+    medicoNome: string | null
+    pacienteId: string | null
+    pacienteNome: string | null
+  }
+  resumo: RelatorioResumo
+  cirurgias?: RelatorioCirurgia[]
+  financeiro?: RelatorioFinanceiroItem[]
+  autorizacoes?: RelatorioAutorizacaoItem[]
+}
+
+export interface RelatorioResumoSalvo {
+  totalCirurgias?: number
+  totalFinanceiro?: number
+  receitas?: number
+  despesas?: number
+  saldo?: number
+  pendente?: number
+  totalAutorizacoes?: number
+  totalOpme?: number
+}
+
+export interface RelatorioSalvo {
+  id: string
+  userId: string
+  nome: string
+  descricao: string | null
+  tipo: RelatorioTipo
+  filtros: Record<string, unknown>
+  medicoId: string | null
+  medicoNome: string | null
+  pacienteId: string | null
+  pacienteNome: string | null
+  periodoInicio: string | null
+  periodoFim: string | null
+  resumo?: RelatorioResumoSalvo
+  dados?: RelatorioDados
   createdAt: string
   updatedAt: string
 }

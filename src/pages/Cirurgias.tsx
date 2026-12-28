@@ -1,7 +1,6 @@
 import { useMemo, useState, type DragEvent, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import * as XLSX from 'xlsx'
-import { Download, Inbox, List, KanbanSquare, Loader2, Plus, Printer, Search } from 'lucide-react'
+import { Download, FileDown, Inbox, List, KanbanSquare, Loader2, Plus, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,7 +11,13 @@ import { Modal } from '@/components/ui/alert-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { CirurgiaDrawer, SemaforoDot, SOLICITACAO_LABEL } from '@/components/cirurgias/drawer'
 import { api } from '@/lib/api'
-import { SOLICITACAO_STATUS, type SolicitacaoItem, type SolicitacaoStatus } from '@/lib/types'
+import { printHtml } from '@/lib/print'
+import {
+  buildRelatorioCirurgiasHtml,
+  exportarRelatorioExcel,
+  filtrarCirurgiasRelatorio,
+} from '@/lib/reports'
+import { SOLICITACAO_STATUS, type RelatorioDados, type SolicitacaoItem, type SolicitacaoStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const STATUS_COLOR: Record<SolicitacaoStatus, string> = {
@@ -39,6 +44,8 @@ export function CirurgiasPage() {
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS)
   const [drawerId, setDrawerId] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [exportando, setExportando] = useState<'pdf' | 'xlsx' | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
 
   const resumo = useQuery({ queryKey: ['cirurgias', 'solicitacoes', 'resumo'], queryFn: () => api.cirurgias.solicitacoesResumo() })
   const lista = useQuery({
@@ -74,22 +81,50 @@ export function CirurgiasPage() {
     void api.cirurgias.setSolicitacao(id, solicitacao).then(reload)
   }
 
-  function exportarXlsx() {
-    const rows = items.map((i) => ({
-      Paciente: i.pacienteNome,
-      Convênio: i.convenio ?? '',
-      Procedimento: i.procedimento,
-      Hospital: i.hospital ?? '',
-      Médico: i.medicoNome,
-      Tipo: i.tipo,
-      Status: SOLICITACAO_LABEL[i.solicitacao],
-      Cobrança: i.cobranca,
-      'Data prevista': i.dataPrevista ? new Date(i.dataPrevista).toLocaleDateString('pt-BR') : '',
-      'Dias na etapa': i.diasNaEtapa,
-    }))
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Solicitações')
-    XLSX.writeFile(wb, `solicitacoes-${new Date().toISOString().slice(0, 10)}.xlsx`)
+  /** Monta os dados do relatório respeitando todos os filtros aplicados na tela. */
+  async function dadosDoRelatorio(): Promise<RelatorioDados> {
+    const base = await api.relatorios.gerar({ tipo: 'cirurgias', medicoId: applied.medicoId || null })
+    const cirurgias = filtrarCirurgiasRelatorio(base.cirurgias ?? [], {
+      search: applied.search,
+      solicitacao: applied.solicitacao,
+      hospital: applied.hospital,
+      convenio: applied.convenio,
+    })
+    return {
+      ...base,
+      cirurgias,
+      resumo: {
+        ...base.resumo,
+        totalCirurgias: cirurgias.length,
+        totalOpme: cirurgias.filter((c) => c.temOpme).length,
+      },
+    }
+  }
+
+  async function exportarPdf() {
+    setExportError(null)
+    setExportando('pdf')
+    try {
+      const dados = await dadosDoRelatorio()
+      printHtml(buildRelatorioCirurgiasHtml(dados))
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'Não foi possível gerar o PDF.')
+    } finally {
+      setExportando(null)
+    }
+  }
+
+  async function exportarXlsx() {
+    setExportError(null)
+    setExportando('xlsx')
+    try {
+      const dados = await dadosDoRelatorio()
+      exportarRelatorioExcel(dados, `solicitacoes-${new Date().toISOString().slice(0, 10)}.xlsx`)
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'Não foi possível gerar a planilha.')
+    } finally {
+      setExportando(null)
+    }
   }
 
   return (
@@ -99,9 +134,9 @@ export function CirurgiasPage() {
         description={`${resumo.data?.total ?? 0} solicitações no total`}
         actions={
           <>
-            <Button variant="outline" className="h-9 px-4" onClick={() => window.print()}>
-              <Printer aria-hidden="true" />
-              Exportar PDF
+            <Button variant="outline" className="h-9 px-4" disabled={exportando !== null} onClick={() => void exportarPdf()}>
+              {exportando === 'pdf' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
+              {exportando === 'pdf' ? 'Gerando PDF…' : 'Exportar PDF'}
             </Button>
             <Button className="h-9 px-4" onClick={() => setModalOpen(true)}>
               <Plus aria-hidden="true" />
@@ -111,7 +146,12 @@ export function CirurgiasPage() {
         }
       />
 
-      <div className="print-area flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
+        {exportError ? (
+          <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {exportError}
+          </p>
+        ) : null}
         {(resumo.data?.validadesVencendo ?? 0) > 0 && (
           <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
             Atenção: {resumo.data?.validadesVencendo} autorização(ões) vencida(s) ou vencendo em até 15 dias.
@@ -210,8 +250,8 @@ export function CirurgiasPage() {
             ))}
           </select>
 
-          <Button variant="outline" size="sm" onClick={exportarXlsx}>
-            <Download aria-hidden="true" />
+          <Button variant="outline" size="sm" disabled={exportando !== null} onClick={() => void exportarXlsx()}>
+            {exportando === 'xlsx' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
             Planilha
           </Button>
         </div>
@@ -254,6 +294,9 @@ export function CirurgiasPage() {
                         <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
                         {item.temAutorizacaoPendente && (
                           <p className="mt-1 text-xs text-amber-600">Aguard. convênio</p>
+                        )}
+                        {item.temOpme && (
+                          <p className="mt-1 text-xs font-medium text-primary">OPME: Sim</p>
                         )}
                         {item.alertaValidade && (
                           <p className="mt-1 text-xs font-medium text-red-600">{item.alertaValidade}</p>
@@ -322,7 +365,10 @@ function KanbanCard({ item, onOpen }: { item: SolicitacaoItem; onOpen: () => voi
     >
       <p className="truncate text-sm font-medium">{item.procedimento}</p>
       <p className="truncate text-xs text-muted-foreground">{item.pacienteNome} · {item.convenio ?? '—'}</p>
-      <p className="mt-1 truncate text-xs text-muted-foreground">{item.medicoNome}</p>
+      <p className="mt-1 truncate text-xs text-muted-foreground">
+        {item.medicoNome}
+        {item.temOpme ? ' · OPME: Sim' : ''}
+      </p>
       <div className="mt-2">
         <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
       </div>
@@ -333,8 +379,15 @@ function KanbanCard({ item, onOpen }: { item: SolicitacaoItem; onOpen: () => voi
 function NovaSolicitacaoModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [temOpme, setTemOpme] = useState(false)
   const pacientes = useQuery({ queryKey: ['pacientes'], queryFn: () => api.pacientes.list(), enabled: open })
   const medicos = useQuery({ queryKey: ['medicos'], queryFn: () => api.medicos.list(), enabled: open })
+
+  function close() {
+    setFormError(null)
+    setTemOpme(false)
+    onOpenChange(false)
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -349,8 +402,10 @@ function NovaSolicitacaoModal({ open, onOpenChange, onCreated }: { open: boolean
         hospital: String(form.get('hospital') ?? '') || null,
         dataPrevista: String(form.get('dataPrevista') ?? '') || null,
         tipo: String(form.get('tipo') ?? 'eletiva'),
+        guia: String(form.get('guia') ?? '').trim() || null,
+        temOpme,
       })
-      onOpenChange(false)
+      close()
       onCreated()
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Não foi possível salvar.')
@@ -360,7 +415,7 @@ function NovaSolicitacaoModal({ open, onOpenChange, onCreated }: { open: boolean
   }
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Nova Solicitação">
+    <Modal open={open} onOpenChange={(abrir) => (abrir ? onOpenChange(true) : close())} title="Nova Solicitação" size="lg">
       <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
         {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
         <div className="flex flex-col gap-1.5">
@@ -398,9 +453,38 @@ function NovaSolicitacaoModal({ open, onOpenChange, onCreated }: { open: boolean
             </select>
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ns-data">Data prevista</Label>
+            <Input id="ns-data" name="dataPrevista" type="date" className="h-10 bg-card" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ns-guia">Guia / Protocolo</Label>
+            <Input id="ns-guia" name="guia" placeholder="Opcional" className="h-10 bg-card" />
+          </div>
+        </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ns-data">Data prevista</Label>
-          <Input id="ns-data" name="dataPrevista" type="date" className="h-10 bg-card" />
+          <Label>Essa cirurgia tem OPME (órtese, prótese ou material especial)?</Label>
+          <div className="flex gap-2" role="group" aria-label="Cirurgia tem OPME">
+            <Button
+              type="button"
+              variant={temOpme ? 'default' : 'outline'}
+              className="h-10 flex-1"
+              aria-pressed={temOpme}
+              onClick={() => setTemOpme(true)}
+            >
+              Sim
+            </Button>
+            <Button
+              type="button"
+              variant={!temOpme ? 'default' : 'outline'}
+              className="h-10 flex-1"
+              aria-pressed={!temOpme}
+              onClick={() => setTemOpme(false)}
+            >
+              Não
+            </Button>
+          </div>
         </div>
         <Button type="submit" className="h-11 w-full text-sm" disabled={saving}>
           {saving && <Loader2 className="animate-spin" aria-hidden="true" />}

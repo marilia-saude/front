@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
-import { Download, Inbox, Loader2, Plus, Printer, Search, SlidersHorizontal } from 'lucide-react'
+import { Download, FileDown, Inbox, Loader2, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,9 @@ import { Modal } from '@/components/ui/alert-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { CirurgiaDrawer, SemaforoDot } from '@/components/cirurgias/drawer'
 import { api } from '@/lib/api'
+import { printHtml } from '@/lib/print'
+import { buildRelatorioCirurgiasHtml, filtrarRealizadasRelatorio } from '@/lib/reports'
+import type { RelatorioDados } from '@/lib/types'
 
 const CARDS = [
   { key: 'total', label: 'Total' },
@@ -29,6 +32,8 @@ export function RealizadasPage() {
   const [advanced, setAdvanced] = useState(false)
   const [drawerId, setDrawerId] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
 
   const resumo = useQuery({ queryKey: ['cirurgias', 'realizadas', 'resumo'], queryFn: () => api.cirurgias.realizadasResumo() })
   const lista = useQuery({
@@ -56,13 +61,35 @@ export function RealizadasPage() {
     setApplied((prev) => ({ ...prev, ...patch }))
   }
 
+  async function dadosDoRelatorio(): Promise<RelatorioDados> {
+    const base = await api.relatorios.gerar({ tipo: 'cirurgias', medicoId: applied.medicoId || null })
+    const cirurgias = filtrarRealizadasRelatorio(base.cirurgias ?? [], {
+      search: applied.search,
+      hospital: applied.hospital,
+      convenio: applied.convenio,
+      cobranca: applied.cobranca,
+      alertas: applied.alertas,
+    })
+    return {
+      ...base,
+      cirurgias,
+      resumo: {
+        ...base.resumo,
+        totalCirurgias: cirurgias.length,
+        totalOpme: cirurgias.filter((c) => c.temOpme).length,
+      },
+    }
+  }
+
   function exportar() {
     const rows = items.map((i) => ({
       Paciente: i.pacienteNome,
       Convênio: i.convenio ?? '',
       Procedimento: i.procedimento,
       Hospital: i.hospital ?? '',
+      Médico: i.medicoNome,
       Tipo: i.tipo,
+      OPME: i.temOpme ? 'Sim' : 'Não',
       Cobrança: i.cobranca,
       Status: i.solicitacao,
       Semáforo: `${i.semaforo.cor} — ${i.semaforo.motivo}`,
@@ -71,6 +98,19 @@ export function RealizadasPage() {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Realizadas')
     XLSX.writeFile(wb, `cirurgias-realizadas-${new Date().toISOString().slice(0, 10)}.xlsx`)
+  }
+
+  async function exportarPdf() {
+    setExportError(null)
+    setPdfLoading(true)
+    try {
+      const dados = await dadosDoRelatorio()
+      printHtml(buildRelatorioCirurgiasHtml(dados))
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'Não foi possível gerar o PDF.')
+    } finally {
+      setPdfLoading(false)
+    }
   }
 
   return (
@@ -84,9 +124,9 @@ export function RealizadasPage() {
               <Download aria-hidden="true" />
               Google Sheets
             </Button>
-            <Button variant="outline" className="h-9 px-4" onClick={() => window.print()}>
-              <Printer aria-hidden="true" />
-              Exportar PDF
+            <Button variant="outline" className="h-9 px-4" disabled={pdfLoading} onClick={() => void exportarPdf()}>
+              {pdfLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
+              {pdfLoading ? 'Gerando PDF…' : 'Exportar PDF'}
             </Button>
             <Button className="h-9 px-4" onClick={() => setModalOpen(true)}>
               <Plus aria-hidden="true" />
@@ -96,7 +136,12 @@ export function RealizadasPage() {
         }
       />
 
-      <div className="print-area flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
+        {exportError ? (
+          <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {exportError}
+          </p>
+        ) : null}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           {CARDS.map((card) => (
             <div key={card.key} className="rounded-xl border bg-card p-4 shadow-sm">
@@ -164,7 +209,7 @@ export function RealizadasPage() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-muted/60">
                   <tr>
-                    {['Paciente / Convênio', 'Procedimento', 'Hospital', 'Tipo', 'Cobrança', 'Status', 'Semáforo', 'Data Cir.', 'Ações'].map((c) => (
+                    {['Paciente / Convênio', 'Procedimento', 'Hospital', 'Tipo', 'OPME', 'Cobrança', 'Status', 'Semáforo', 'Data Cir.', 'Ações'].map((c) => (
                       <th key={c} scope="col" className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         {c}
                       </th>
@@ -181,6 +226,9 @@ export function RealizadasPage() {
                       <td className="whitespace-nowrap px-4 py-3">{item.procedimento}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.hospital ?? '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.tipo === 'urgencia' ? 'Urgência' : 'Eletiva'}</td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Badge variant={item.temOpme ? 'secondary' : 'outline'}>{item.temOpme ? 'Sim' : 'Não'}</Badge>
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant={item.cobranca === 'paga' ? 'success' : item.cobranca === 'glosada' ? 'destructive' : 'muted'}>
                           {item.cobranca}
@@ -232,8 +280,15 @@ function FilterSelect({ label, value, onChange, options, all }: { label: string;
 function CadastrarModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [temOpme, setTemOpme] = useState(false)
   const pacientes = useQuery({ queryKey: ['pacientes'], queryFn: () => api.pacientes.list(), enabled: open })
   const medicos = useQuery({ queryKey: ['medicos'], queryFn: () => api.medicos.list(), enabled: open })
+
+  function close() {
+    setFormError(null)
+    setTemOpme(false)
+    onOpenChange(false)
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -247,10 +302,12 @@ function CadastrarModal({ open, onOpenChange, onCreated }: { open: boolean; onOp
         procedimento: String(form.get('procedimento') ?? ''),
         hospital: String(form.get('hospital') ?? '') || null,
         tipo: String(form.get('tipo') ?? 'eletiva'),
+        guia: String(form.get('guia') ?? '').trim() || null,
+        temOpme,
       })
       // Cadastrar direto como realizada (tela de pós-operatório).
       await api.cirurgias.setSolicitacao(created.id, 'realizada')
-      onOpenChange(false)
+      close()
       onCreated()
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Não foi possível salvar.')
@@ -260,7 +317,7 @@ function CadastrarModal({ open, onOpenChange, onCreated }: { open: boolean; onOp
   }
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Cadastrar Cirurgia">
+    <Modal open={open} onOpenChange={(abrir) => (abrir ? onOpenChange(true) : close())} title="Cadastrar Cirurgia" size="lg">
       <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
         {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
         <div className="flex flex-col gap-1.5">
@@ -297,6 +354,33 @@ function CadastrarModal({ open, onOpenChange, onCreated }: { open: boolean; onOp
               <option value="urgencia">Urgência</option>
             </select>
           </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label>Essa cirurgia tem OPME (órtese, prótese ou material especial)?</Label>
+          <div className="flex gap-2" role="group" aria-label="Cirurgia tem OPME">
+            <Button
+              type="button"
+              variant={temOpme ? 'default' : 'outline'}
+              className="h-10 flex-1"
+              aria-pressed={temOpme}
+              onClick={() => setTemOpme(true)}
+            >
+              Sim
+            </Button>
+            <Button
+              type="button"
+              variant={!temOpme ? 'default' : 'outline'}
+              className="h-10 flex-1"
+              aria-pressed={!temOpme}
+              onClick={() => setTemOpme(false)}
+            >
+              Não
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="cad-guia">Guia / Protocolo</Label>
+          <Input id="cad-guia" name="guia" placeholder="Opcional" className="h-10 bg-card" />
         </div>
         <Button type="submit" className="h-11 w-full text-sm" disabled={saving}>
           {saving && <Loader2 className="animate-spin" aria-hidden="true" />}

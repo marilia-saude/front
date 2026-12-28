@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, FileText, History, Loader2, Package, Wallet } from 'lucide-react'
+import { CalendarDays, FileDown, FileText, History, Loader2, Package, Trash2, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/alert-dialog'
+import { DangerZone } from '@/components/modules/record-dialog'
 import { api } from '@/lib/api'
+import { printHtml } from '@/lib/print'
+import { buildRelatorioCirurgiasHtml } from '@/lib/reports'
 import { SOLICITACAO_STATUS, type SolicitacaoStatus } from '@/lib/types'
 
 export const SOLICITACAO_LABEL: Record<SolicitacaoStatus, string> = {
@@ -38,11 +41,22 @@ type DrawerProps = {
   onChanged: () => void
 }
 
+type PendingRemove = {
+  title: string
+  message: string
+  run: () => Promise<void>
+}
+
 export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) {
   const queryClient = useQueryClient()
   const [acting, setActing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [docFile, setDocFile] = useState<File | null>(null)
   const [docSending, setDocSending] = useState(false)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(null)
+  const [removeBusy, setRemoveBusy] = useState(false)
+  const [removeError, setRemoveError] = useState<string | null>(null)
 
   const solicitacoes = useQuery({
     queryKey: ['cirurgias', 'solicitacoes'],
@@ -101,35 +115,52 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     onChanged()
   }
 
-  async function setSolicitacao(solicitacao: SolicitacaoStatus) {
-    if (!cirurgiaId) return
+  async function runAction(action: () => Promise<void>) {
+    setError(null)
     setActing(true)
     try {
-      await api.cirurgias.setSolicitacao(cirurgiaId, solicitacao)
-      await refresh()
+      await action()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível concluir a ação.')
     } finally {
       setActing(false)
     }
   }
 
-  async function setCobranca(cobranca: string) {
+  function setSolicitacao(solicitacao: SolicitacaoStatus) {
     if (!cirurgiaId) return
-    setActing(true)
-    try {
+    return runAction(async () => {
+      await api.cirurgias.setSolicitacao(cirurgiaId, solicitacao)
+      await refresh()
+    })
+  }
+
+  function setCobranca(cobranca: string) {
+    if (!cirurgiaId) return
+    return runAction(async () => {
       await api.cirurgias.setCobranca(cirurgiaId, cobranca)
       await refresh()
-    } finally {
-      setActing(false)
-    }
+    })
+  }
+
+  function alternarOpme(temOpme: boolean) {
+    if (!cirurgiaId) return
+    return runAction(async () => {
+      await api.cirurgias.update(cirurgiaId, { temOpme })
+      await refresh()
+    })
   }
 
   async function salvarEvolucao() {
     if (!cirurgiaId || novaEvolucao.trim().length < 2) return
+    setError(null)
     setSavingEvolucao(true)
     try {
       await api.cirurgias.evolucoes.create(cirurgiaId, novaEvolucao.trim())
       setNovaEvolucao('')
       await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível registrar a evolução.')
     } finally {
       setSavingEvolucao(false)
     }
@@ -138,24 +169,37 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   async function salvarDados(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!cirurgiaId) return
-    setActing(true)
-    try {
-      const form = new FormData(event.currentTarget)
-      await api.cirurgias.update(cirurgiaId, {
-        guia: String(form.get('guia') ?? '') || null,
-        validadeAut: String(form.get('validadeAut') ?? '') || null,
-        envio: (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null,
-        repasse: String(form.get('repasse') ?? '') || null,
-        motivo: String(form.get('motivo') ?? '') || null,
-      } as Partial<import('@/lib/types').Cirurgia>)
+    const form = new FormData(event.currentTarget)
+    const values = {
+      guia: String(form.get('guia') ?? '') || null,
+      validadeAut: String(form.get('validadeAut') ?? '') || null,
+      envio: (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null,
+      repasse: String(form.get('repasse') ?? '') || null,
+      motivo: String(form.get('motivo') ?? '') || null,
+    }
+    await runAction(async () => {
+      await api.cirurgias.update(cirurgiaId, values as Partial<import('@/lib/types').Cirurgia>)
       await refresh()
+    })
+  }
+
+  async function exportarPdfIndividual() {
+    if (!cirurgiaId) return
+    setError(null)
+    setPdfLoading(true)
+    try {
+      const dados = await api.relatorios.porCirurgia(cirurgiaId)
+      printHtml(buildRelatorioCirurgiasHtml(dados, { individual: true }))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível gerar o PDF desta cirurgia.')
     } finally {
-      setActing(false)
+      setPdfLoading(false)
     }
   }
 
   async function uploadDoc() {
     if (!item || !docFile) return
+    setError(null)
     setDocSending(true)
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -176,232 +220,407 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
       })
       setDocFile(null)
       await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível anexar o documento.')
     } finally {
       setDocSending(false)
     }
   }
 
+  async function confirmRemove() {
+    if (!pendingRemove) return
+    setRemoveError(null)
+    setRemoveBusy(true)
+    try {
+      await pendingRemove.run()
+      setPendingRemove(null)
+      await refresh()
+    } catch (cause) {
+      setRemoveError(cause instanceof Error ? cause.message : 'Não foi possível remover o vínculo.')
+    } finally {
+      setRemoveBusy(false)
+    }
+  }
+
   return (
-    <Modal open={cirurgiaId !== null} onOpenChange={(open) => { if (!open) onClose() }} title="Detalhes da cirurgia">
-      {!item ? (
-        <p className="text-sm text-muted-foreground">Carregando…</p>
-      ) : (
-        <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto pr-1">
-          <div>
-            <p className="font-heading text-lg font-semibold text-primary">{item.procedimento}</p>
-            <p className="text-sm text-muted-foreground">
-              {item.pacienteNome} · {item.convenio ?? 'Sem convênio'} · {item.medicoNome}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
-              <Badge variant="secondary">{item.tipo === 'urgencia' ? 'Urgência' : 'Eletiva'}</Badge>
-              <Badge variant="outline">Cobrança: {item.cobranca}</Badge>
-              <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label>Mover solicitação</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {SOLICITACAO_STATUS.filter((s) => s !== item.solicitacao).map((s) => (
-                <Button key={s} size="sm" variant="secondary" disabled={acting} onClick={() => void setSolicitacao(s)}>
-                  {SOLICITACAO_LABEL[s]}
+    <>
+      <Modal
+        open={cirurgiaId !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setError(null)
+            setPendingRemove(null)
+            onClose()
+          }
+        }}
+        title="Detalhes da cirurgia"
+        size="lg"
+      >
+        {!item ? (
+          <p className="text-sm text-muted-foreground">Carregando…</p>
+        ) : (
+          <div className="flex max-h-[74vh] flex-col gap-5 overflow-y-auto pr-1">
+            <div>
+              <p className="font-heading text-lg font-semibold text-primary">{item.procedimento}</p>
+              <p className="text-sm text-muted-foreground">
+                {item.pacienteNome} · {item.convenio ?? 'Sem convênio'} · {item.medicoNome}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
+                <Badge variant="secondary">{item.tipo === 'urgencia' ? 'Urgência' : 'Eletiva'}</Badge>
+                <Badge variant="outline">Cobrança: {item.cobranca}</Badge>
+                <Badge variant={item.temOpme ? 'success' : 'muted'}>OPME: {item.temOpme ? 'Sim' : 'Não'}</Badge>
+                <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" disabled={pdfLoading} onClick={() => void exportarPdfIndividual()}>
+                  {pdfLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
+                  {pdfLoading ? 'Gerando PDF…' : 'Baixar PDF desta cirurgia'}
                 </Button>
-              ))}
+                <span className="text-xs text-muted-foreground">OPME:</span>
+                <div className="flex rounded-lg border bg-card p-0.5">
+                  <Button
+                    size="sm"
+                    variant={item.temOpme ? 'secondary' : 'ghost'}
+                    disabled={acting}
+                    onClick={() => void alternarOpme(true)}
+                  >
+                    Sim
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={!item.temOpme ? 'secondary' : 'ghost'}
+                    disabled={acting}
+                    onClick={() => void alternarOpme(false)}
+                  >
+                    Não
+                  </Button>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="cobranca">Cobrança</Label>
-            <select
-              id="cobranca"
-              className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none"
-              value={item.cobranca}
-              disabled={acting}
-              onChange={(e) => void setCobranca(e.target.value)}
-            >
-              <option value="pendente">Pendente</option>
-              <option value="faturada">Faturada</option>
-              <option value="paga">Paga</option>
-              <option value="glosada">Glosada</option>
-            </select>
-          </div>
+            {error ? <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
 
-          <Section icon={<History className="size-4" />} title="Evolução do caso">
-            <div className="flex gap-2">
-              <Input
-                placeholder="Ex.: 07/12 - EM ANALISE NO CONVENIO (ME)"
-                className="h-9 bg-card"
-                value={novaEvolucao}
-                onChange={(e) => setNovaEvolucao(e.target.value)}
-              />
-              <Button disabled={novaEvolucao.trim().length < 2 || savingEvolucao} onClick={() => void salvarEvolucao()}>
-                {savingEvolucao ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Registrar'}
-              </Button>
-            </div>
-            {(evolucoes.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum registro ainda.</p>
-            ) : (
-              <ol className="relative mt-1 flex flex-col gap-3 border-l pl-4">
-                {(evolucoes.data ?? []).map((e) => (
-                  <li key={e.id} className="relative text-sm">
-                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-success" aria-hidden="true" />
-                    <p>{e.texto}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {new Date(e.createdAt).toLocaleDateString('pt-BR')} · {e.autor}
-                      {e.automatica ? ' · automático' : ''}
-                    </p>
-                  </li>
+            <div className="flex flex-col gap-1.5">
+              <Label>Mover solicitação</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {SOLICITACAO_STATUS.filter((s) => s !== item.solicitacao).map((s) => (
+                  <Button key={s} size="sm" variant="secondary" disabled={acting} onClick={() => void setSolicitacao(s)}>
+                    {SOLICITACAO_LABEL[s]}
+                  </Button>
                 ))}
-              </ol>
-            )}
-          </Section>
+              </div>
+            </div>
 
-          <Section icon={<FileText className="size-4" />} title="Dados da solicitação">
-            <form onSubmit={(e) => void salvarDados(e)} className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="d-guia">Guia / Protocolo</Label>
-                <Input id="d-guia" name="guia" defaultValue={item.guia ?? ''} placeholder="Nº do aviso/protocolo" className="h-9 bg-card" />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="d-validade">Validade da aut.</Label>
-                <Input id="d-validade" name="validadeAut" type="date" defaultValue={item.validadeAut ? item.validadeAut.slice(0, 10) : ''} className="h-9 bg-card" />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="d-envio">Envio</Label>
-                <select id="d-envio" name="envio" defaultValue={item.envio ?? ''} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
-                  <option value="">—</option>
-                  <option value="plataforma">Plataforma</option>
-                  <option value="email">E-mail</option>
-                </select>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="d-repasse">Repasse</Label>
-                <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
-              </div>
-              <div className="col-span-2 flex flex-col gap-1.5">
-                <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
-                <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
-              </div>
-              <div className="col-span-2">
-                <Button type="submit" size="sm" disabled={acting}>Salvar dados</Button>
-              </div>
-            </form>
-          </Section>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="cobranca">Cobrança</Label>
+              <select
+                id="cobranca"
+                className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none"
+                value={item.cobranca}
+                disabled={acting}
+                onChange={(e) => void setCobranca(e.target.value)}
+              >
+                <option value="pendente">Pendente</option>
+                <option value="faturada">Faturada</option>
+                <option value="paga">Paga</option>
+                <option value="glosada">Glosada</option>
+              </select>
+            </div>
 
-          <Section icon={<FileText className="size-4" />} title="Autorizações">
-            {(autorizacoes.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhuma autorização vinculada.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {(autorizacoes.data ?? []).map((a) => (
-                  <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                    <span>
-                      {a.convenio} · guia {a.guia ?? '—'} · <strong>{a.status}</strong>
-                    </span>
-                    {a.status === 'pendente' && (
+            <Section icon={<History className="size-4" />} title="Evolução do caso">
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Ex.: 07/12 - EM ANALISE NO CONVENIO (ME)"
+                  className="h-9 bg-card"
+                  value={novaEvolucao}
+                  onChange={(e) => setNovaEvolucao(e.target.value)}
+                />
+                <Button disabled={novaEvolucao.trim().length < 2 || savingEvolucao} onClick={() => void salvarEvolucao()}>
+                  {savingEvolucao ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Registrar'}
+                </Button>
+              </div>
+              {(evolucoes.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum registro ainda.</p>
+              ) : (
+                <ol className="relative mt-1 flex flex-col gap-3 border-l pl-4">
+                  {(evolucoes.data ?? []).map((e) => (
+                    <li key={e.id} className="relative text-sm">
+                      <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-success" aria-hidden="true" />
+                      <p>{e.texto}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {new Date(e.createdAt).toLocaleDateString('pt-BR')} · {e.autor}
+                        {e.automatica ? ' · automático' : ''}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Section>
+
+            <Section icon={<FileText className="size-4" />} title="Dados da solicitação">
+              <form onSubmit={(e) => void salvarDados(e)} className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="d-guia">Guia / Protocolo</Label>
+                  <Input id="d-guia" name="guia" defaultValue={item.guia ?? ''} placeholder="Nº do aviso/protocolo" className="h-9 bg-card" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="d-validade">Validade da aut.</Label>
+                  <Input id="d-validade" name="validadeAut" type="date" defaultValue={item.validadeAut ? item.validadeAut.slice(0, 10) : ''} className="h-9 bg-card" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="d-envio">Envio</Label>
+                  <select id="d-envio" name="envio" defaultValue={item.envio ?? ''} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
+                    <option value="">—</option>
+                    <option value="plataforma">Plataforma</option>
+                    <option value="email">E-mail</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="d-repasse">Repasse</Label>
+                  <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
+                </div>
+                <div className="col-span-2 flex flex-col gap-1.5">
+                  <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
+                  <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
+                </div>
+                <div className="col-span-2">
+                  <Button type="submit" size="sm" disabled={acting}>Salvar dados</Button>
+                </div>
+              </form>
+            </Section>
+
+            <Section icon={<FileText className="size-4" />} title="Autorizações">
+              {(autorizacoes.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhuma autorização vinculada.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(autorizacoes.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                      <span>
+                        {a.convenio} · guia {a.guia ?? '—'} · <strong>{a.status}</strong>
+                      </span>
                       <span className="flex gap-1">
-                        <Button size="sm" variant="secondary" onClick={async () => { await api.autorizacoes.setStatus(a.id, 'aprovada'); await refresh() }}>
-                          Aprovar
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={async () => { await api.autorizacoes.setStatus(a.id, 'negada'); await refresh() }}>
-                          Negar
+                        {a.status === 'pendente' && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                void runAction(async () => {
+                                  await api.autorizacoes.setStatus(a.id, 'aprovada')
+                                  await refresh()
+                                })
+                              }
+                            >
+                              Aprovar
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void runAction(async () => {
+                                  await api.autorizacoes.setStatus(a.id, 'negada')
+                                  await refresh()
+                                })
+                              }
+                            >
+                              Negar
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Remover autorização"
+                          onClick={() => {
+                            setRemoveError(null)
+                            setPendingRemove({
+                              title: 'Remover autorização',
+                              message: 'Remover esta autorização vinculada à cirurgia? A cirurgia não será excluída.',
+                              run: async () => {
+                                await api.autorizacoes.remove(a.id)
+                              },
+                            })
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" />
                         </Button>
                       </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
 
-          <Section icon={<Package className="size-4" />} title="OPME">
-            {(opme.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum material vinculado.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {(opme.data ?? []).map((o) => (
-                  <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                    <span>{o.item} ×{o.quantidade} · <strong>{o.status}</strong></span>
-                    {o.status !== 'entregue' && (
+            <Section icon={<Package className="size-4" />} title="OPME">
+              {(opme.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum material vinculado.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(opme.data ?? []).map((o) => (
+                    <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                      <span>{o.item} ×{o.quantidade} · <strong>{o.status}</strong></span>
+                      <span className="flex gap-1">
+                        {o.status !== 'entregue' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              void runAction(async () => {
+                                await api.opme.setStatus(o.id, o.status === 'solicitado' ? 'aprovado' : 'entregue')
+                                await refresh()
+                              })
+                            }
+                          >
+                            Avançar
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Remover item OPME"
+                          onClick={() => {
+                            setRemoveError(null)
+                            setPendingRemove({
+                              title: 'Remover item OPME',
+                              message: `Remover o material "${o.item}" vinculado à cirurgia?`,
+                              run: async () => {
+                                await api.opme.remove(o.id)
+                              },
+                            })
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+
+            <Section icon={<CalendarDays className="size-4" />} title="Agenda">
+              {(agenda.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum agendamento.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(agenda.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                      <span>
+                        {new Date(a.data).toLocaleString('pt-BR')} · {a.sala ?? 'Sala a definir'} · <strong>{a.status}</strong>
+                      </span>
                       <Button
                         size="sm"
-                        variant="secondary"
-                        onClick={async () => {
-                          await api.opme.setStatus(o.id, o.status === 'solicitado' ? 'aprovado' : 'entregue')
-                          await refresh()
+                        variant="ghost"
+                        aria-label="Remover agendamento"
+                        onClick={() => {
+                          setRemoveError(null)
+                          setPendingRemove({
+                            title: 'Remover agendamento',
+                            message: 'Remover este agendamento da cirurgia? A cirurgia não será excluída.',
+                            run: async () => {
+                              await api.agenda.remove(a.id)
+                            },
+                          })
                         }}
                       >
-                        Avançar
+                        <Trash2 aria-hidden="true" />
                       </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
 
-          <Section icon={<CalendarDays className="size-4" />} title="Agenda">
-            {(agenda.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum agendamento.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {(agenda.data ?? []).map((a) => (
-                  <li key={a.id} className="rounded-lg border p-2.5 text-sm">
-                    {new Date(a.data).toLocaleString('pt-BR')} · {a.sala ?? 'Sala a definir'} · <strong>{a.status}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+            <Section icon={<Wallet className="size-4" />} title="Financeiro vinculado">
+              {lancamentos.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum lançamento vinculado a esta cirurgia.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {lancamentos.map((l) => (
+                    <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                      <span>{l.descricao} · {l.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                      <Badge variant={l.status === 'pago' ? 'success' : 'muted'}>{l.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
 
-          <Section icon={<Wallet className="size-4" />} title="Financeiro vinculado">
-            {lancamentos.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum lançamento vinculado a esta cirurgia.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {lancamentos.map((l) => (
-                  <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                    <span>{l.descricao} · {l.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
-                    <Badge variant={l.status === 'pago' ? 'success' : 'muted'}>{l.status}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section icon={<FileText className="size-4" />} title="Documentos">
-            {(docs.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum documento anexado.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {(docs.data ?? []).map((d) => (
-                  <li key={d.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                    <span className="truncate" title={d.nomeOriginal}>
-                      {d.nomeOriginal}
-                      <span className="ml-1 text-xs text-muted-foreground">
-                        · {d.tipo} · {new Date(d.data).toLocaleDateString('pt-BR')}
+            <Section icon={<FileText className="size-4" />} title="Documentos">
+              {(docs.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum documento anexado.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(docs.data ?? []).map((d) => (
+                    <li key={d.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                      <span className="truncate" title={d.nomeOriginal}>
+                        {d.nomeOriginal}
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          · {d.tipo} · {new Date(d.data).toLocaleDateString('pt-BR')}
+                        </span>
                       </span>
-                    </span>
-                    {d.cdnUrl && (
-                      <a href={d.cdnUrl} target="_blank" rel="noreferrer" className="font-medium text-success hover:underline">
-                        Abrir
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-2 flex items-center gap-2">
-              <Input type="file" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} className="h-10 bg-card" />
-              <Button disabled={!docFile || docSending} onClick={() => void uploadDoc()}>
-                {docSending ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Anexar'}
+                      {d.cdnUrl && (
+                        <a href={d.cdnUrl} target="_blank" rel="noreferrer" className="font-medium text-success hover:underline">
+                          Abrir
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-2 flex items-center gap-2">
+                <Input type="file" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} className="h-10 bg-card" />
+                <Button disabled={!docFile || docSending} onClick={() => void uploadDoc()}>
+                  {docSending ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Anexar'}
+                </Button>
+              </div>
+            </Section>
+
+            <DangerZone
+              description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações, OPME ou agendamentos vinculados, remova-os primeiro."
+              buttonLabel="Excluir solicitação"
+              onDelete={async () => {
+                if (!cirurgiaId) return
+                await api.cirurgias.remove(cirurgiaId)
+                await refresh()
+                setError(null)
+                setPendingRemove(null)
+                onClose()
+              }}
+            />
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={pendingRemove !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingRemove(null)
+            setRemoveError(null)
+          }
+        }}
+        title={pendingRemove?.title ?? 'Remover vínculo'}
+      >
+        {pendingRemove ? (
+          <div className="flex flex-col gap-4">
+            {removeError ? <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{removeError}</p> : null}
+            <p className="text-sm text-muted-foreground">{pendingRemove.message}</p>
+            <div className="flex gap-2">
+              <Button variant="outline" className="h-10 flex-1" disabled={removeBusy} onClick={() => setPendingRemove(null)}>
+                Cancelar
+              </Button>
+              <Button variant="destructive" className="h-10 flex-1" disabled={removeBusy} onClick={() => void confirmRemove()}>
+                {removeBusy && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {removeBusy ? 'Removendo…' : 'Remover'}
               </Button>
             </div>
-          </Section>
-        </div>
-      )}
-    </Modal>
+          </div>
+        ) : null}
+      </Modal>
+    </>
   )
 }
 
