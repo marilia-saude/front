@@ -12,6 +12,9 @@ import type {
   OpmeItem,
   Paciente,
   RealizadasResumo,
+  RelatorioDados,
+  RelatorioFiltros,
+  RelatorioSalvo,
   SolicitacaoItem,
   SolicitacaoResumo,
   User,
@@ -165,8 +168,11 @@ export const api = {
   },
 
   medicos: {
-    list: (search?: string) => request<Medico[]>(`/medicos${query({ search })}`),
-    create: (input: { nome: string; crm: string; uf: string; especialidade: string; telefone?: string | null; email?: string | null }) =>
+    list: (filters?: string | { search?: string; especialidade?: string; status?: string }) => {
+      const params = typeof filters === 'string' ? { search: filters } : filters ?? {}
+      return request<Medico[]>(`/medicos${query(params)}`)
+    },
+    create: (input: { nome: string; crm: string; uf: string; especialidade: string; telefone?: string | null; email?: string | null; ativo?: boolean }) =>
       request<Medico>('/medicos', { method: 'POST', body: JSON.stringify(input) }),
     update: (id: string, input: Partial<Medico>) =>
       request<Medico>(`/medicos/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
@@ -174,8 +180,11 @@ export const api = {
   },
 
   pacientes: {
-    list: (search?: string) => request<Paciente[]>(`/pacientes${query({ search })}`),
-    create: (input: { nome: string; cpf?: string | null; dataNascimento?: string | null; convenio?: string | null; telefone?: string | null; medicoId?: string | null; observacoes?: string | null }) =>
+    list: (filters?: string | { search?: string; convenio?: string; medicoId?: string }) => {
+      const params = typeof filters === 'string' ? { search: filters } : filters ?? {}
+      return request<Paciente[]>(`/pacientes${query(params)}`)
+    },
+    create: (input: { nome: string; cpf?: string | null; carteirinha?: string | null; dataNascimento?: string | null; convenio?: string | null; telefone?: string | null; medicoId?: string | null; observacoes?: string | null }) =>
       request<Paciente>('/pacientes', { method: 'POST', body: JSON.stringify(input) }),
     update: (id: string, input: Partial<Paciente>) =>
       request<Paciente>(`/pacientes/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
@@ -186,7 +195,7 @@ export const api = {
     list: (filters: { etapa?: string; status?: string; medicoId?: string; pacienteId?: string } = {}) =>
       request<Cirurgia[]>(`/cirurgias${query(filters)}`),
     pipeline: () => request<{ etapas: string[]; totais: Record<string, number> }>('/cirurgias/pipeline'),
-    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null; tipo?: string }) =>
+    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null; tipo?: string; temOpme?: boolean; guia?: string | null }) =>
       request<Cirurgia>('/cirurgias', { method: 'POST', body: JSON.stringify(input) }),
     advance: (id: string, etapa: string) =>
       request<Cirurgia>(`/cirurgias/${id}/avancar`, { method: 'PATCH', body: JSON.stringify({ etapa }) }),
@@ -213,7 +222,7 @@ export const api = {
   autorizacoes: {
     list: (filters: { cirurgiaId?: string; status?: string } = {}) =>
       request<Autorizacao[]>(`/autorizacoes${query(filters)}`),
-    create: (input: { cirurgiaId: string; convenio: string; guia?: string | null; observacoes?: string | null }) =>
+    create: (input: { cirurgiaId: string; convenio: string; guia?: string | null; validade?: string | null; observacoes?: string | null }) =>
       request<Autorizacao>('/autorizacoes', { method: 'POST', body: JSON.stringify(input) }),
     setStatus: (id: string, status: string) =>
       request<Autorizacao>(`/autorizacoes/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -230,30 +239,74 @@ export const api = {
   },
 
   agenda: {
-    list: (cirurgiaId?: string) => request<Agendamento[]>(`/agenda${query({ cirurgiaId })}`),
+    list: (filters?: string | { cirurgiaId?: string; medicoId?: string }) => {
+      const params = typeof filters === 'string' ? { cirurgiaId: filters } : filters ?? {}
+      return request<Agendamento[]>(`/agenda${query(params)}`)
+    },
     create: (input: { cirurgiaId: string; data: string; sala?: string | null; observacoes?: string | null }) =>
       request<Agendamento>('/agenda', { method: 'POST', body: JSON.stringify(input) }),
     setStatus: (id: string, status: string) =>
       request<Agendamento>(`/agenda/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     remove: (id: string) => request<{ message: string }>(`/agenda/${id}`, { method: 'DELETE' }),
     bloqueios: {
-      list: () => request<Bloqueio[]>('/agenda/bloqueios'),
-      create: (input: { data: string; turno?: string; motivo?: string | null }) =>
+      list: (filters: { medicoId?: string } = {}) => request<Bloqueio[]>(`/agenda/bloqueios${query(filters)}`),
+      create: (input: { medicoId: string; dataInicio: string; dataFim?: string; turno?: string; motivo?: string | null }) =>
         request<Bloqueio>('/agenda/bloqueios', { method: 'POST', body: JSON.stringify(input) }),
       remove: (id: string) => request<{ message: string }>(`/agenda/bloqueios/${id}`, { method: 'DELETE' }),
     },
   },
 
   financeiro: {
-    list: (filters: { tipo?: string; status?: string } = {}) =>
+    list: (filters: { tipo?: string; status?: string; medicoId?: string; pacienteId?: string; cirurgiaId?: string } = {}) =>
       request<Lancamento[]>(`/financeiro${query(filters)}`),
     resumo: () =>
       request<{ receitasPagas: number; despesasPagas: number; saldo: number; pendente: number }>('/financeiro/resumo'),
-    create: (input: { tipo: string; valor: number; descricao: string; categoria?: string | null; data: string; status?: string; cirurgiaId?: string | null }) =>
-      request<Lancamento>('/financeiro', { method: 'POST', body: JSON.stringify(input) }),
+    create: (input: {
+      tipo: string
+      valor: number
+      descricao: string
+      categoria?: string | null
+      data: string
+      status?: string
+      cirurgiaId?: string | null
+      pacienteId?: string | null
+      medicoId?: string | null
+    }) => request<Lancamento>('/financeiro', { method: 'POST', body: JSON.stringify(input) }),
+    update: (
+      id: string,
+      input: Partial<{
+        tipo: string
+        valor: number
+        descricao: string
+        categoria: string | null
+        data: string
+        status: string
+        cirurgiaId: string | null
+        pacienteId: string | null
+        medicoId: string | null
+      }>,
+    ) => request<Lancamento>(`/financeiro/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
     setStatus: (id: string, status: string) =>
       request<Lancamento>(`/financeiro/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     remove: (id: string) => request<{ message: string }>(`/financeiro/${id}`, { method: 'DELETE' }),
+  },
+
+  relatorios: {
+    gerar: (filtros: RelatorioFiltros) =>
+      request<RelatorioDados>('/relatorios/gerar', { method: 'POST', body: JSON.stringify(filtros) }),
+    porCirurgia: (cirurgiaId: string) => request<RelatorioDados>(`/relatorios/cirurgia/${cirurgiaId}`),
+    list: (filters: {
+      search?: string
+      tipo?: string
+      dataInicio?: string
+      dataFim?: string
+      medicoId?: string
+      pacienteId?: string
+    } = {}) => request<RelatorioSalvo[]>(`/relatorios${query(filters)}`),
+    get: (id: string) => request<RelatorioSalvo>(`/relatorios/${id}`),
+    create: (input: RelatorioFiltros & { nome: string; descricao?: string | null }) =>
+      request<RelatorioSalvo>('/relatorios', { method: 'POST', body: JSON.stringify(input) }),
+    remove: (id: string) => request<{ message: string }>(`/relatorios/${id}`, { method: 'DELETE' }),
   },
 
   arquivos: {

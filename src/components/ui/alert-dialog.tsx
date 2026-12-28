@@ -10,7 +10,21 @@ type DialogStateProps = {
   children: ReactNode
 }
 
-function Shell({ open, onOpenChange, children, label }: DialogStateProps & { label: string }) {
+export type ModalSize = 'md' | 'lg' | 'xl'
+
+const SIZE_CLASS: Record<ModalSize, string> = {
+  md: 'max-w-md',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+}
+
+function Shell({
+  open,
+  onOpenChange,
+  children,
+  label,
+  size = 'md',
+}: DialogStateProps & { label: string; size?: ModalSize }) {
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
@@ -34,7 +48,12 @@ function Shell({ open, onOpenChange, children, label }: DialogStateProps & { lab
         className="absolute inset-0 cursor-default bg-primary/50"
         onClick={() => onOpenChange(false)}
       />
-      <div className="relative w-full max-w-md rounded-xl border bg-card p-6 text-card-foreground shadow-xl">
+      <div
+        className={cn(
+          'relative max-h-[92vh] w-full overflow-y-auto rounded-xl border bg-card p-6 text-card-foreground shadow-xl',
+          SIZE_CLASS[size],
+        )}
+      >
         {children}
       </div>
     </div>,
@@ -88,9 +107,10 @@ export function Modal({
   onOpenChange,
   title,
   children,
-}: DialogStateProps & { title: string; children: ReactNode }) {
+  size = 'md',
+}: DialogStateProps & { title: string; children: ReactNode; size?: ModalSize }) {
   return (
-    <Shell open={open} onOpenChange={onOpenChange} label={title}>
+    <Shell open={open} onOpenChange={onOpenChange} label={title} size={size}>
       <div className="mb-4 flex items-start justify-between gap-4">
         <h2 className="font-heading text-lg font-semibold tracking-tight">{title}</h2>
         <button
