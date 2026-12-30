@@ -9,16 +9,45 @@ import type {
   Evolucao,
   Lancamento,
   Medico,
+  OpmeFormItem,
   OpmeItem,
   Paciente,
+  PacienteSexo,
   RealizadasResumo,
   RelatorioDados,
   RelatorioFiltros,
   RelatorioSalvo,
   SolicitacaoItem,
   SolicitacaoResumo,
+  Sugestoes,
   User,
 } from '@/lib/types'
+
+type PacienteInput = {
+  nome: string
+  cpf?: string | null
+  carteirinha?: string | null
+  dataNascimento?: string | null
+  convenio?: string | null
+  telefone?: string | null
+  sexo?: PacienteSexo | null
+  rne?: string | null
+  passaporte?: string | null
+  plano?: string | null
+  email?: string | null
+  celular?: string | null
+  whatsapp?: string | null
+  medicoId?: string | null
+  observacoes?: string | null
+}
+
+type CirurgiaInput = Partial<Cirurgia> & {
+  pacienteId: string
+  medicoId: string
+  procedimento?: string
+  opme?: OpmeFormItem[]
+  validarCompleto?: boolean
+}
 
 const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 const API_PREFIX = `${BASE_URL}/api/v1`
@@ -184,7 +213,7 @@ export const api = {
       const params = typeof filters === 'string' ? { search: filters } : filters ?? {}
       return request<Paciente[]>(`/pacientes${query(params)}`)
     },
-    create: (input: { nome: string; cpf?: string | null; carteirinha?: string | null; dataNascimento?: string | null; convenio?: string | null; telefone?: string | null; medicoId?: string | null; observacoes?: string | null }) =>
+    create: (input: PacienteInput) =>
       request<Paciente>('/pacientes', { method: 'POST', body: JSON.stringify(input) }),
     update: (id: string, input: Partial<Paciente>) =>
       request<Paciente>(`/pacientes/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
@@ -195,11 +224,13 @@ export const api = {
     list: (filters: { etapa?: string; status?: string; medicoId?: string; pacienteId?: string } = {}) =>
       request<Cirurgia[]>(`/cirurgias${query(filters)}`),
     pipeline: () => request<{ etapas: string[]; totais: Record<string, number> }>('/cirurgias/pipeline'),
-    create: (input: { pacienteId: string; medicoId: string; procedimento: string; hospital?: string | null; dataPrevista?: string | null; observacoes?: string | null; tipo?: string; temOpme?: boolean; guia?: string | null }) =>
+    get: (id: string) => request<Cirurgia>(`/cirurgias/${id}`),
+    sugestoes: () => request<Sugestoes>('/cirurgias/sugestoes'),
+    create: (input: CirurgiaInput) =>
       request<Cirurgia>('/cirurgias', { method: 'POST', body: JSON.stringify(input) }),
     advance: (id: string, etapa: string) =>
       request<Cirurgia>(`/cirurgias/${id}/avancar`, { method: 'PATCH', body: JSON.stringify({ etapa }) }),
-    update: (id: string, input: Partial<Cirurgia>) =>
+    update: (id: string, input: Partial<Cirurgia> & { opme?: OpmeFormItem[]; validarCompleto?: boolean }) =>
       request<Cirurgia>(`/cirurgias/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
     remove: (id: string) => request<{ message: string }>(`/cirurgias/${id}`, { method: 'DELETE' }),
     evolucoes: {
@@ -231,7 +262,7 @@ export const api = {
 
   opme: {
     list: (cirurgiaId?: string) => request<OpmeItem[]>(`/opme${query({ cirurgiaId })}`),
-    create: (input: { cirurgiaId: string; item: string; fornecedor?: string | null; quantidade?: number }) =>
+    create: (input: { cirurgiaId: string; item: string; descricao?: string | null; fornecedor?: string | null; quantidade?: number }) =>
       request<OpmeItem>('/opme', { method: 'POST', body: JSON.stringify(input) }),
     setStatus: (id: string, status: string) =>
       request<OpmeItem>(`/opme/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -314,6 +345,7 @@ export const api = {
       medicoId?: string
       pacienteId?: string
       prontuarioId?: string
+      cirurgiaId?: string
       tipo?: string
       hospital?: string
       ambiente?: string
@@ -334,6 +366,7 @@ export const api = {
       medicoId: string
       pacienteId: string
       prontuarioId?: string
+      cirurgiaId?: string
       hospital?: string
       data?: string
       observacoes?: string
@@ -352,6 +385,7 @@ export const api = {
         medicoId?: string
         pacienteId?: string
         prontuarioId?: string | null
+        cirurgiaId?: string | null
         hospital?: string | null
         data?: string
         observacoes?: string | null

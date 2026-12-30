@@ -36,6 +36,8 @@ export interface Medico {
   ativo: boolean
 }
 
+export type PacienteSexo = 'masculino' | 'feminino' | 'outro'
+
 export interface Paciente {
   id: string
   userId: string
@@ -45,6 +47,13 @@ export interface Paciente {
   dataNascimento: string | null
   convenio: string | null
   telefone: string | null
+  sexo?: PacienteSexo | null
+  rne?: string | null
+  passaporte?: string | null
+  plano?: string | null
+  email?: string | null
+  celular?: string | null
+  whatsapp?: string | null
   medicoId: string | null
   medicoNome?: string | null
   observacoes: string | null
@@ -107,6 +116,37 @@ export interface RealizadasResumo {
   alertas: number
 }
 
+export interface ProcedimentoItem {
+  nome: string
+  particular: boolean
+  lateralidade: string
+  quantidade: number
+}
+
+export interface EquipamentoItem {
+  equipamento: string
+  observacoes: string
+  quantidade: number
+}
+
+export interface SangueItem {
+  item: string
+  quantidade: number
+}
+
+export interface CaixaItem {
+  caixa: string
+  observacoes: string
+  quantidade: number
+}
+
+export interface OpmeFormItem {
+  item: string
+  descricao: string | null
+  quantidade: number
+  fornecedor: string | null
+}
+
 export interface Cirurgia {
   id: string
   userId: string
@@ -129,6 +169,48 @@ export interface Cirurgia {
   repasse: string | null
   motivo: string | null
   temOpme: boolean
+  horaPrevista?: string | null
+  duracao?: string | null
+  bloco?: string | null
+  tecnica?: string | null
+  regiao?: string | null
+  observacoesMedico?: string | null
+  regime?: string | null
+  diarias?: string | null
+  procedencia?: string | null
+  codigoAtendimento?: string | null
+  acomodacao?: string | null
+  classificacaoGestacional?: string | null
+  idadeGestacional?: string | null
+  alergicoLatex?: boolean | null
+  necessidadesEspeciais?: boolean | null
+  procedimentos?: ProcedimentoItem[]
+  indicacaoClinica?: string | null
+  equipamentos?: EquipamentoItem[]
+  sangue?: SangueItem[]
+  caixas?: CaixaItem[]
+  rascunho?: boolean
+}
+
+export interface Sugestoes {
+  hospitais: string[]
+  procedimentos: string[]
+  tecnicas: string[]
+  regioes: string[]
+  blocos: string[]
+  materiais: string[]
+  fornecedores: string[]
+  convenios: string[]
+  planos: string[]
+  medicos: Array<{
+    id: string
+    nome: string
+    crm: string | null
+    uf: string | null
+    especialidade: string | null
+  }>
+  status: SolicitacaoStatus[]
+  statusOpcoes: Array<{ codigo: SolicitacaoStatus; rotulo: string }>
 }
 
 export interface Autorizacao {
@@ -155,6 +237,7 @@ export interface OpmeItem {
   userId: string
   cirurgiaId: string
   item: string
+  descricao?: string | null
   fornecedor: string | null
   quantidade: number
   status: 'solicitado' | 'aprovado' | 'entregue'
@@ -296,11 +379,12 @@ export interface RelatorioResumo {
   porSolicitacao: Record<string, number>
   porCobranca: Record<string, number>
   totalOpme: number
-  totalFinanceiro: number
-  receitas: number
-  despesas: number
-  saldo: number
-  pendente: number
+  /** Campos financeiros só chegam para administradores. */
+  totalFinanceiro?: number
+  receitas?: number
+  despesas?: number
+  saldo?: number
+  pendente?: number
   totalAutorizacoes: number
   autorizacoesPendentes: number
   autorizacoesAprovadas: number
@@ -363,6 +447,7 @@ export interface ArquivoInfo {
   medicoId: string
   pacienteId: string
   prontuarioId: string | null
+  cirurgiaId?: string | null
   tipo: string
   nomeOriginal: string
   extensao: string

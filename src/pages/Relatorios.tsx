@@ -34,6 +34,8 @@ export function RelatoriosPage() {
   const queryClient = useQueryClient()
   const type = useAuth((state) => state.user?.type ?? 'user')
   const canWrite = type === 'admin' || type === 'user'
+  const isAdmin = type === 'admin'
+  const tiposDisponiveis = useMemo(() => (isAdmin ? TIPOS : TIPOS.filter((t) => t !== 'financeiro')), [isAdmin])
 
   const [tipo, setTipo] = useState<RelatorioTipo>('geral')
   const [dataInicio, setDataInicio] = useState('')
@@ -65,7 +67,15 @@ export function RelatoriosPage() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const resumo = useQuery({ queryKey: ['financeiro', 'resumo'], queryFn: () => api.financeiro.resumo() })
+  useEffect(() => {
+    if (!isAdmin && tipo === 'financeiro') setTipo('geral')
+  }, [isAdmin, tipo])
+
+  const resumo = useQuery({
+    queryKey: ['financeiro', 'resumo'],
+    queryFn: () => api.financeiro.resumo(),
+    enabled: isAdmin,
+  })
   const pipeline = useQuery({ queryKey: ['cirurgias', 'pipeline'], queryFn: () => api.cirurgias.pipeline() })
   const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list() })
   const pacientes = useQuery({ queryKey: ['pacientes', 'todos'], queryFn: () => api.pacientes.list() })
@@ -200,45 +210,47 @@ export function RelatoriosPage() {
       />
 
       <div className="flex flex-col gap-6">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-primary">Resumo financeiro</CardTitle>
-              <CardDescription>Honorários e repasses (dados da API).</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {resumo.isLoading ? (
-                <p className="text-sm text-muted-foreground">Carregando…</p>
-              ) : (
-                <dl className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <dt className="text-muted-foreground">Receitas pagas</dt>
-                    <dd className="font-heading text-xl font-semibold text-primary">
-                      {fmtMoney(resumo.data?.receitasPagas ?? 0)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Despesas pagas</dt>
-                    <dd className="font-heading text-xl font-semibold text-primary">
-                      {fmtMoney(resumo.data?.despesasPagas ?? 0)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Saldo</dt>
-                    <dd className="font-heading text-xl font-semibold text-primary">
-                      {fmtMoney(resumo.data?.saldo ?? 0)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Pendente</dt>
-                    <dd className="font-heading text-xl font-semibold text-primary">
-                      {fmtMoney(resumo.data?.pendente ?? 0)}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-            </CardContent>
-          </Card>
+        <div className={`grid gap-6 ${isAdmin ? 'lg:grid-cols-2' : ''}`}>
+          {isAdmin ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-primary">Resumo financeiro</CardTitle>
+                <CardDescription>Honorários e repasses (dados da API).</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {resumo.isLoading ? (
+                  <p className="text-sm text-muted-foreground">Carregando…</p>
+                ) : (
+                  <dl className="grid grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <dt className="text-muted-foreground">Receitas pagas</dt>
+                      <dd className="font-heading text-xl font-semibold text-primary">
+                        {fmtMoney(resumo.data?.receitasPagas ?? 0)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Despesas pagas</dt>
+                      <dd className="font-heading text-xl font-semibold text-primary">
+                        {fmtMoney(resumo.data?.despesasPagas ?? 0)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Saldo</dt>
+                      <dd className="font-heading text-xl font-semibold text-primary">
+                        {fmtMoney(resumo.data?.saldo ?? 0)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Pendente</dt>
+                      <dd className="font-heading text-xl font-semibold text-primary">
+                        {fmtMoney(resumo.data?.pendente ?? 0)}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader>
@@ -287,7 +299,7 @@ export function RelatoriosPage() {
                 onChange={(event) => setTipo(event.target.value as RelatorioTipo)}
                 className="h-10 rounded-lg border border-input bg-card px-3 text-sm outline-none"
               >
-                {TIPOS.map((t) => (
+                {tiposDisponiveis.map((t) => (
                   <option key={t} value={t}>
                     {RELATORIO_TIPO_LABEL[t] ?? t}
                   </option>
@@ -450,7 +462,7 @@ export function RelatoriosPage() {
                     onChange={(event) => setFiltroTipo(event.target.value)}
                   >
                     <option value="">Todos os tipos</option>
-                    {TIPOS.map((t) => (
+                    {tiposDisponiveis.map((t) => (
                       <option key={t} value={t}>
                         {RELATORIO_TIPO_LABEL[t] ?? t}
                       </option>
@@ -816,7 +828,7 @@ function PreviewRelatorio({ dados }: { dados: RelatorioDados }) {
       list.push(['Cirurgias', String(r.totalCirurgias)])
       list.push(['Com OPME', String(r.totalOpme)])
     }
-    if (dados.tipo === 'financeiro' || dados.tipo === 'geral') {
+    if ((dados.tipo === 'financeiro' || dados.tipo === 'geral') && r.receitas !== undefined) {
       list.push(['Receitas', fmtMoney(r.receitas)])
       list.push(['Despesas', fmtMoney(r.despesas)])
       list.push(['Saldo', fmtMoney(r.saldo)])

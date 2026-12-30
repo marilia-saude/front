@@ -9,8 +9,10 @@ type AppSidebarProps = {
   onNavigate?: () => void
 }
 
-// assistent não acessa financeiro nem realizadas (cobrança) — espelha a API.
+// Financeiro é exclusivo do administrador; assistent também não acessa realizadas.
 const ROLE_HREF_DENY: Record<string, string[]> = {
+  admin: [],
+  user: ['/financeiro'],
   assistent: ['/financeiro', '/realizadas'],
 }
 

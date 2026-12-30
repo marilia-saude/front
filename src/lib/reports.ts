@@ -265,7 +265,7 @@ function blocoCirurgiaHtml(c: RelatorioCirurgia): string {
         ${campoHtml('Guia / Protocolo', c.guia)}
         ${campoHtml('Validade da autorização', fmtDateBR(c.validadeAut))}
         ${campoHtml('Envio', c.envio)}
-        ${campoHtml('Repasse', c.repasse)}
+        ${c.repasse ? campoHtml('Repasse', c.repasse) : ''}
         ${campoHtml('OPME', c.temOpme ? 'Sim' : 'Não')}
         ${campoHtml('Motivo (negada/cancelada)', c.motivo)}
         ${campoHtml('Observações', c.observacoes, 'largo')}
@@ -394,13 +394,19 @@ function resumoGeralHtml(dados: RelatorioDados): string {
   const cards: Array<[string, string]> = [
     ['Cirurgias', String(r.totalCirurgias)],
     ['Com OPME', String(r.totalOpme)],
-    ['Receitas', fmtMoney(r.receitas)],
-    ['Despesas', fmtMoney(r.despesas)],
-    ['Saldo', fmtMoney(r.saldo)],
-    ['Pendente', fmtMoney(r.pendente)],
+  ]
+  if (r.receitas !== undefined) {
+    cards.push(
+      ['Receitas', fmtMoney(r.receitas)],
+      ['Despesas', fmtMoney(r.despesas)],
+      ['Saldo', fmtMoney(r.saldo)],
+      ['Pendente', fmtMoney(r.pendente)],
+    )
+  }
+  cards.push(
     ['Autorizações', String(r.totalAutorizacoes)],
     ['Aut. pendentes', String(r.autorizacoesPendentes)],
-  ]
+  )
   return `<div class="resumo">${cards
     .map(([label, valor]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(valor)}</strong></div>`)
     .join('')}</div>`
@@ -476,22 +482,30 @@ export function buildRelatorioWorkbook(dados: RelatorioDados): XLSX.WorkBook {
     { Indicador: 'Paciente', Valor: dados.filtros.pacienteNome ?? 'Todos' },
     { Indicador: 'Total de cirurgias', Valor: r.totalCirurgias },
     { Indicador: 'Cirurgias com OPME', Valor: r.totalOpme },
-    { Indicador: 'Lançamentos financeiros', Valor: r.totalFinanceiro },
-    { Indicador: 'Receitas', Valor: r.receitas },
-    { Indicador: 'Despesas', Valor: r.despesas },
-    { Indicador: 'Saldo', Valor: r.saldo },
-    { Indicador: 'Pendente', Valor: r.pendente },
+  ]
+  if (r.receitas !== undefined) {
+    resumoRows.push(
+      { Indicador: 'Lançamentos financeiros', Valor: r.totalFinanceiro },
+      { Indicador: 'Receitas', Valor: r.receitas },
+      { Indicador: 'Despesas', Valor: r.despesas },
+      { Indicador: 'Saldo', Valor: r.saldo },
+      { Indicador: 'Pendente', Valor: r.pendente },
+    )
+  }
+  resumoRows.push(
     { Indicador: 'Total de autorizações', Valor: r.totalAutorizacoes },
     { Indicador: 'Autorizações pendentes', Valor: r.autorizacoesPendentes },
     { Indicador: 'Autorizações aprovadas', Valor: r.autorizacoesAprovadas },
     { Indicador: 'Autorizações negadas', Valor: r.autorizacoesNegadas },
-  ]
+  )
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumoRows), 'Resumo')
 
   if (dados.cirurgias) {
+    const temRepasse = dados.cirurgias.some((c) => Boolean(c.repasse))
+    const headers = CIRURGIA_HEADERS.filter(([header]) => header !== 'Repasse' || temRepasse)
     const rows = dados.cirurgias.map((c) => {
       const row: Record<string, unknown> = {}
-      for (const [header, getter] of CIRURGIA_HEADERS) row[header] = getter(c)
+      for (const [header, getter] of headers) row[header] = getter(c)
       row['Itens OPME'] = c.opmeItens.length
         ? c.opmeItens.map((o) => `${o.item} (${o.quantidade}) - ${o.status}`).join('; ')
         : NAO_INFORMADO

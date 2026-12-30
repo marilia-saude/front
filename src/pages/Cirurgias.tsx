@@ -1,13 +1,12 @@
-import { useMemo, useState, type DragEvent, type FormEvent } from 'react'
+import { useMemo, useState, type DragEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { Download, FileDown, Inbox, List, KanbanSquare, Loader2, Plus, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Modal } from '@/components/ui/alert-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { CirurgiaDrawer, SemaforoDot, SOLICITACAO_LABEL } from '@/components/cirurgias/drawer'
 import { api } from '@/lib/api'
@@ -39,11 +38,11 @@ const EMPTY_FILTERS: Filters = { search: '', solicitacao: '', medicoId: '', hosp
 
 export function CirurgiasPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [view, setView] = useState<'lista' | 'kanban'>('lista')
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS)
   const [drawerId, setDrawerId] = useState<string | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
   const [exportando, setExportando] = useState<'pdf' | 'xlsx' | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
@@ -138,7 +137,7 @@ export function CirurgiasPage() {
               {exportando === 'pdf' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
               {exportando === 'pdf' ? 'Gerando PDF…' : 'Exportar PDF'}
             </Button>
-            <Button className="h-9 px-4" onClick={() => setModalOpen(true)}>
+            <Button className="h-9 px-4" onClick={() => navigate('/cirurgias/nova')}>
               <Plus aria-hidden="true" />
               Nova Solicitação
             </Button>
@@ -287,11 +286,14 @@ export function CirurgiasPage() {
                         <p className="font-medium">{item.pacienteNome}</p>
                         <p className="text-xs text-muted-foreground">{item.convenio ?? 'Sem convênio'}</p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">{item.procedimento}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{item.procedimento || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.hospital ?? '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.medicoNome}</td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
+                        {item.rascunho && (
+                          <Badge variant="muted" className="ml-1">Rascunho</Badge>
+                        )}
                         {item.temAutorizacaoPendente && (
                           <p className="mt-1 text-xs text-amber-600">Aguard. convênio</p>
                         )}
@@ -343,7 +345,6 @@ export function CirurgiasPage() {
         )}
       </div>
 
-      <NovaSolicitacaoModal open={modalOpen} onOpenChange={setModalOpen} onCreated={reload} />
       <CirurgiaDrawer cirurgiaId={drawerId} onClose={() => setDrawerId(null)} onChanged={reload} />
     </>
   )
@@ -373,124 +374,5 @@ function KanbanCard({ item, onOpen }: { item: SolicitacaoItem; onOpen: () => voi
         <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
       </div>
     </button>
-  )
-}
-
-function NovaSolicitacaoModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
-  const [formError, setFormError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [temOpme, setTemOpme] = useState(false)
-  const pacientes = useQuery({ queryKey: ['pacientes'], queryFn: () => api.pacientes.list(), enabled: open })
-  const medicos = useQuery({ queryKey: ['medicos'], queryFn: () => api.medicos.list(), enabled: open })
-
-  function close() {
-    setFormError(null)
-    setTemOpme(false)
-    onOpenChange(false)
-  }
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setFormError(null)
-    setSaving(true)
-    try {
-      const form = new FormData(event.currentTarget)
-      await api.cirurgias.create({
-        pacienteId: String(form.get('pacienteId') ?? ''),
-        medicoId: String(form.get('medicoId') ?? ''),
-        procedimento: String(form.get('procedimento') ?? ''),
-        hospital: String(form.get('hospital') ?? '') || null,
-        dataPrevista: String(form.get('dataPrevista') ?? '') || null,
-        tipo: String(form.get('tipo') ?? 'eletiva'),
-        guia: String(form.get('guia') ?? '').trim() || null,
-        temOpme,
-      })
-      close()
-      onCreated()
-    } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Não foi possível salvar.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal open={open} onOpenChange={(abrir) => (abrir ? onOpenChange(true) : close())} title="Nova Solicitação" size="lg">
-      <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
-        {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ns-paciente">Paciente</Label>
-          <select id="ns-paciente" name="pacienteId" required className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none" defaultValue="">
-            <option value="" disabled>Selecione…</option>
-            {(pacientes.data ?? []).map((p) => (
-              <option key={p.id} value={p.id}>{p.nome}{p.convenio ? ` · ${p.convenio}` : ''}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ns-medico">Médico</Label>
-          <select id="ns-medico" name="medicoId" required className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none" defaultValue="">
-            <option value="" disabled>Selecione…</option>
-            {(medicos.data ?? []).map((m) => (
-              <option key={m.id} value={m.id}>{m.nome} · {m.especialidade}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ns-proc">Procedimento</Label>
-          <Input id="ns-proc" name="procedimento" required placeholder="Ex.: Artroplastia de quadril" className="h-10 bg-card" />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ns-hosp">Hospital</Label>
-            <Input id="ns-hosp" name="hospital" placeholder="Nome do hospital" className="h-10 bg-card" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ns-tipo">Tipo</Label>
-            <select id="ns-tipo" name="tipo" className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none" defaultValue="eletiva">
-              <option value="eletiva">Eletiva</option>
-              <option value="urgencia">Urgência</option>
-            </select>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ns-data">Data prevista</Label>
-            <Input id="ns-data" name="dataPrevista" type="date" className="h-10 bg-card" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ns-guia">Guia / Protocolo</Label>
-            <Input id="ns-guia" name="guia" placeholder="Opcional" className="h-10 bg-card" />
-          </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label>Essa cirurgia tem OPME (órtese, prótese ou material especial)?</Label>
-          <div className="flex gap-2" role="group" aria-label="Cirurgia tem OPME">
-            <Button
-              type="button"
-              variant={temOpme ? 'default' : 'outline'}
-              className="h-10 flex-1"
-              aria-pressed={temOpme}
-              onClick={() => setTemOpme(true)}
-            >
-              Sim
-            </Button>
-            <Button
-              type="button"
-              variant={!temOpme ? 'default' : 'outline'}
-              className="h-10 flex-1"
-              aria-pressed={!temOpme}
-              onClick={() => setTemOpme(false)}
-            >
-              Não
-            </Button>
-          </div>
-        </div>
-        <Button type="submit" className="h-11 w-full text-sm" disabled={saving}>
-          {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {saving ? 'Salvando…' : 'Criar solicitação'}
-        </Button>
-      </form>
-    </Modal>
   )
 }

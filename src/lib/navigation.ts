@@ -4,7 +4,6 @@ import {
   CalendarDays,
   ClipboardCheck,
   LayoutDashboard,
-  Package,
   Scissors,
   Stethoscope,
   Users,
@@ -55,12 +54,6 @@ export const navItems: NavItem[] = [
     href: '/autorizacoes',
     icon: ClipboardCheck,
     description: 'Solicitações e retornos de autorizações dos convênios.',
-  },
-  {
-    title: 'OPME',
-    href: '/opme',
-    icon: Package,
-    description: 'Órteses, próteses e materiais especiais por procedimento.',
   },
   {
     title: 'Agenda',

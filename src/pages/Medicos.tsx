@@ -268,7 +268,7 @@ export function MedicosPage() {
               cancelLabel="Fechar"
               onCancel={() => setEditing(null)}
             />
-            {canWrite ? (
+            {type === 'admin' ? (
               <DangerZone
                 description="Médicos com pacientes ou cirurgias vinculados não podem ser excluídos — nesse caso, desative o cadastro. A exclusão é permanente."
                 buttonLabel="Excluir médico"

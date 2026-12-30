@@ -22,11 +22,27 @@ function fmtDate(value: string | null): string {
 function pacienteFields(medicos: Medico[]): FieldDef[] {
   return [
     { name: 'nome', label: 'Nome completo', required: true, placeholder: 'Nome do paciente', full: true },
+    {
+      name: 'sexo',
+      label: 'Sexo',
+      type: 'select',
+      options: [
+        { value: 'masculino', label: 'Masculino' },
+        { value: 'feminino', label: 'Feminino' },
+        { value: 'outro', label: 'Outro' },
+      ],
+    },
+    { name: 'dataNascimento', label: 'Data de nascimento', type: 'date' },
     { name: 'cpf', label: 'CPF', placeholder: '000.000.000-00' },
+    { name: 'rne', label: 'RNE', placeholder: 'Registro nacional de estrangeiro' },
+    { name: 'passaporte', label: 'Passaporte', placeholder: 'Número do passaporte' },
     { name: 'carteirinha', label: 'Carteirinha / matrícula', placeholder: 'Número da carteirinha do convênio' },
     { name: 'convenio', label: 'Convênio', placeholder: 'Ex.: BRADESCO SAÚDE' },
-    { name: 'dataNascimento', label: 'Data de nascimento', type: 'date' },
+    { name: 'plano', label: 'Plano', placeholder: 'Ex.: Enfermaria / Apartamento' },
+    { name: 'email', label: 'E-mail', type: 'email', placeholder: 'paciente@email.com' },
     { name: 'telefone', label: 'Telefone', type: 'tel', placeholder: '(71) 99999-9999' },
+    { name: 'celular', label: 'Celular', type: 'tel', placeholder: '(71) 99999-9999' },
+    { name: 'whatsapp', label: 'Celular WhatsApp', type: 'tel', placeholder: '(71) 99999-9999' },
     {
       name: 'medicoId',
       label: 'Médico responsável',
@@ -43,8 +59,15 @@ function payloadPaciente(values: FormValues) {
     cpf: String(values['cpf'] ?? '').trim() || null,
     carteirinha: String(values['carteirinha'] ?? '').trim() || null,
     convenio: String(values['convenio'] ?? '').trim() || null,
+    plano: String(values['plano'] ?? '').trim() || null,
     dataNascimento: String(values['dataNascimento'] ?? '').trim() || null,
+    sexo: (String(values['sexo'] ?? '').trim() || null) as 'masculino' | 'feminino' | 'outro' | null,
+    rne: String(values['rne'] ?? '').trim() || null,
+    passaporte: String(values['passaporte'] ?? '').trim() || null,
+    email: String(values['email'] ?? '').trim() || null,
     telefone: String(values['telefone'] ?? '').trim() || null,
+    celular: String(values['celular'] ?? '').trim() || null,
+    whatsapp: String(values['whatsapp'] ?? '').trim() || null,
     medicoId: String(values['medicoId'] ?? '').trim() || null,
     observacoes: String(values['observacoes'] ?? '').trim() || null,
   }
@@ -271,10 +294,17 @@ export function PacientesPage() {
               initial={{
                 nome: editing.nome,
                 cpf: editing.cpf ?? '',
+                rne: editing.rne ?? '',
+                passaporte: editing.passaporte ?? '',
                 carteirinha: editing.carteirinha ?? '',
                 convenio: editing.convenio ?? '',
+                plano: editing.plano ?? '',
+                sexo: editing.sexo ?? '',
                 dataNascimento: editing.dataNascimento ? editing.dataNascimento.slice(0, 10) : '',
+                email: editing.email ?? '',
                 telefone: editing.telefone ?? '',
+                celular: editing.celular ?? '',
+                whatsapp: editing.whatsapp ?? '',
                 medicoId: editing.medicoId ?? '',
                 observacoes: editing.observacoes ?? '',
               }}
@@ -283,7 +313,7 @@ export function PacientesPage() {
               cancelLabel="Fechar"
               onCancel={() => setEditing(null)}
             />
-            {canWrite ? (
+            {type === 'admin' ? (
               <DangerZone
                 description="Pacientes com cirurgias registradas não podem ser excluídos. Use esta opção para remover cadastros duplicados ou sem vínculos. A exclusão é permanente."
                 buttonLabel="Excluir paciente"
