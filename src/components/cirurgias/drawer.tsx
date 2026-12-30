@@ -150,8 +150,17 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
   function alternarOpme(temOpme: boolean) {
     if (!cirurgiaId) return
+    if (!temOpme && (opme.data ?? []).length > 0) {
+      if (
+        !window.confirm(
+          'Existem itens de OPME vinculados. Ao marcar “OPME: Não”, esses itens serão removidos. Continuar?',
+        )
+      ) {
+        return
+      }
+    }
     return runAction(async () => {
-      await api.cirurgias.update(cirurgiaId, { temOpme })
+      await api.cirurgias.update(cirurgiaId, temOpme ? { temOpme: true } : { temOpme: false, opme: [] })
       await refresh()
     })
   }
@@ -217,7 +226,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
         nomeOriginal: docFile.name,
         contentType: docFile.type || 'application/octet-stream',
         base64,
-        tipo: 'documento',
+        tipo: 'OUTROS DOCUMENTOS',
         medicoId: item.medicoId,
         pacienteId: item.pacienteId,
         cirurgiaId: item.id,
@@ -267,7 +276,9 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
         ) : (
           <div className="flex max-h-[74vh] flex-col gap-5 overflow-y-auto pr-1">
             <div>
-              <p className="font-heading text-lg font-semibold text-primary">{item.procedimento}</p>
+              <p className="font-heading text-lg font-semibold text-primary">
+                {item.procedimento || (item.rascunho ? 'Rascunho' : '—')}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {item.pacienteNome} · {item.convenio ?? 'Sem convênio'} · {item.medicoNome}
               </p>
@@ -410,6 +421,103 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               </form>
             </Section>
 
+            <Section icon={<FileText className="size-4" />} title="Dados do formulário">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-3">
+                <Info label="Horário previsto" value={item.horaPrevista} />
+                <Info label="Duração" value={item.duracao} />
+                <Info label="Bloco" value={item.bloco} />
+                <Info label="Técnica" value={item.tecnica} />
+                <Info label="Região" value={item.regiao} />
+                <Info label="Regime" value={item.regime} />
+                <Info label="Diárias" value={item.diarias} />
+                <Info label="Procedência" value={item.procedencia} />
+                <Info label="Código do atendimento" value={item.codigoAtendimento} />
+                <Info label="Acomodação" value={item.acomodacao} />
+                <Info label="Classificação gestacional" value={item.classificacaoGestacional} />
+                <Info label="Idade gestacional" value={item.idadeGestacional} />
+                <Info
+                  label="Alérgico a látex?"
+                  value={item.alergicoLatex === true ? 'Sim' : item.alergicoLatex === false ? 'Não' : null}
+                />
+                <Info
+                  label="Necessidades especiais?"
+                  value={
+                    item.necessidadesEspeciais === true
+                      ? 'Sim'
+                      : item.necessidadesEspeciais === false
+                        ? 'Não'
+                        : null
+                  }
+                />
+              </dl>
+              {item.observacoesMedico ? (
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Observações do médico: </span>
+                  {item.observacoesMedico}
+                </p>
+              ) : null}
+              {item.indicacaoClinica ? (
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Indicação clínica: </span>
+                  {item.indicacaoClinica}
+                </p>
+              ) : null}
+              {(item.procedimentos ?? []).length > 0 ? (
+                <div className="text-sm">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Procedimentos</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {(item.procedimentos ?? []).map((p, index) => (
+                      <li key={`${p.nome}-${index}`}>
+                        {p.nome}
+                        {p.lateralidade ? ` · ${p.lateralidade}` : ''} · Qtd {p.quantidade}
+                        {p.particular ? ' · Particular' : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {(item.equipamentos ?? []).length > 0 ? (
+                <div className="text-sm">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Equipamentos</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {(item.equipamentos ?? []).map((e, index) => (
+                      <li key={`${e.equipamento}-${index}`}>
+                        {e.equipamento || 'Equipamento'} · Qtd {e.quantidade}
+                        {e.observacoes ? ` · ${e.observacoes}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {(item.sangue ?? []).length > 0 ? (
+                <div className="text-sm">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Sangue e hemoderivados
+                  </p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {(item.sangue ?? []).map((s, index) => (
+                      <li key={`${s.item}-${index}`}>
+                        {s.item} · Qtd {s.quantidade}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {(item.caixas ?? []).length > 0 ? (
+                <div className="text-sm">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Caixas</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {(item.caixas ?? []).map((c, index) => (
+                      <li key={`${c.caixa}-${index}`}>
+                        {c.caixa || 'Caixa'} · Qtd {c.quantidade}
+                        {c.observacoes ? ` · ${c.observacoes}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </Section>
+
             <Section icon={<FileText className="size-4" />} title="Autorizações">
               {(autorizacoes.data ?? []).length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhuma autorização vinculada.</p>
@@ -480,7 +588,15 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                 <ul className="flex flex-col gap-2">
                   {(opme.data ?? []).map((o) => (
                     <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                      <span>{o.item} ×{o.quantidade} · <strong>{o.status}</strong></span>
+                      <span>
+                        {o.item} ×{o.quantidade} · <strong>{o.status}</strong>
+                        {o.descricao ? (
+                          <span className="block text-xs text-muted-foreground">Descrição: {o.descricao}</span>
+                        ) : null}
+                        {o.fornecedor ? (
+                          <span className="block text-xs text-muted-foreground">Fornecedor: {o.fornecedor}</span>
+                        ) : null}
+                      </span>
                       <span className="flex gap-1">
                         {o.status !== 'entregue' && (
                           <Button
@@ -602,7 +718,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
             {role !== 'assistent' ? (
               <DangerZone
-                description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações ou agendamentos vinculados, remova-os primeiro."
+                description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações ou agendamentos vinculados, remova-os primeiro. Os itens de OPME vinculados também são removidos junto; os documentos/anexos não são excluídos."
                 buttonLabel="Excluir solicitação"
                 onDelete={async () => {
                   if (!cirurgiaId) return
@@ -657,5 +773,15 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
       </h3>
       {children}
     </section>
+  )
+}
+
+function Info({ label, value }: { label: string; value?: string | null }) {
+  const texto = value && String(value).trim() ? String(value) : '—'
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-medium">{texto}</dd>
+    </div>
   )
 }

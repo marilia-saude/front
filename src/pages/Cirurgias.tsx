@@ -286,11 +286,14 @@ export function CirurgiasPage() {
                         <p className="font-medium">{item.pacienteNome}</p>
                         <p className="text-xs text-muted-foreground">{item.convenio ?? 'Sem convênio'}</p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">{item.procedimento}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{item.procedimento || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.hospital ?? '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{item.medicoNome}</td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
+                        {item.rascunho && (
+                          <Badge variant="muted" className="ml-1">Rascunho</Badge>
+                        )}
                         {item.temAutorizacaoPendente && (
                           <p className="mt-1 text-xs text-amber-600">Aguard. convênio</p>
                         )}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
   ArrowLeft,
   CalendarDays,
@@ -67,7 +68,7 @@ type FormState = {
   duracao: string
   carater: 'eletiva' | 'urgencia'
   bloco: string
-  possuiOpme: boolean
+  possuiOpme: boolean | null
   tecnica: string
   regiao: string
   observacoesMedico: string
@@ -79,8 +80,8 @@ type FormState = {
   acomodacao: string
   classificacaoGestacional: string
   idadeGestacional: string
-  alergicoLatex: boolean
-  necessidadesEspeciais: boolean
+  alergicoLatex: boolean | null
+  necessidadesEspeciais: boolean | null
   indicacaoClinica: string
 }
 
@@ -130,7 +131,7 @@ const EMPTY_FORM: FormState = {
   duracao: '',
   carater: 'eletiva',
   bloco: '',
-  possuiOpme: false,
+  possuiOpme: null,
   tecnica: '',
   regiao: '',
   observacoesMedico: '',
@@ -142,8 +143,8 @@ const EMPTY_FORM: FormState = {
   acomodacao: '',
   classificacaoGestacional: '',
   idadeGestacional: '',
-  alergicoLatex: false,
-  necessidadesEspeciais: false,
+  alergicoLatex: null,
+  necessidadesEspeciais: null,
   indicacaoClinica: '',
 }
 
@@ -225,7 +226,7 @@ export function SolicitacaoCirurgiaPage() {
       duracao: c.duracao ?? '',
       carater: c.tipo === 'urgencia' ? 'urgencia' : 'eletiva',
       bloco: c.bloco ?? '',
-      possuiOpme: Boolean(c.temOpme),
+      possuiOpme: Boolean(c.temOpme) || (opmeQuery.data?.length ?? 0) > 0,
       tecnica: c.tecnica ?? '',
       regiao: c.regiao ?? '',
       observacoesMedico: c.observacoesMedico ?? '',
@@ -237,10 +238,11 @@ export function SolicitacaoCirurgiaPage() {
       acomodacao: c.acomodacao ?? '',
       classificacaoGestacional: c.classificacaoGestacional ?? '',
       idadeGestacional: c.idadeGestacional ?? '',
-      alergicoLatex: Boolean(c.alergicoLatex),
-      necessidadesEspeciais: Boolean(c.necessidadesEspeciais),
+      alergicoLatex: typeof c.alergicoLatex === 'boolean' ? c.alergicoLatex : null,
+      necessidadesEspeciais: typeof c.necessidadesEspeciais === 'boolean' ? c.necessidadesEspeciais : null,
       indicacaoClinica: c.indicacaoClinica ?? '',
     })
+    const procedimentoBase = c.procedimento && c.procedimento !== 'Rascunho' ? c.procedimento : ''
     setProcedimentos(
       c.procedimentos && c.procedimentos.length > 0
         ? c.procedimentos.map((item) => ({
@@ -250,7 +252,7 @@ export function SolicitacaoCirurgiaPage() {
             lateralidade: (item.lateralidade ?? '') as Lateralidade,
             quantidade: item.quantidade || 1,
           }))
-        : [{ key: uid(), nome: c.procedimento ?? '', particular: false, lateralidade: '', quantidade: 1 }],
+        : [{ key: uid(), nome: procedimentoBase, particular: false, lateralidade: '', quantidade: 1 }],
     )
     setEquipamentos(
       (c.equipamentos ?? []).map((item) => ({
@@ -270,7 +272,7 @@ export function SolicitacaoCirurgiaPage() {
       })),
     )
     setPopulated(true)
-  }, [cirurgiaQuery.data, pacientes.data, medicos.data, populated])
+  }, [cirurgiaQuery.data, pacientes.data, medicos.data, populated, opmeQuery.data])
 
   useEffect(() => {
     const lista = opmeQuery.data
@@ -284,6 +286,10 @@ export function SolicitacaoCirurgiaPage() {
         fornecedor: item.fornecedor ?? '',
       })),
     )
+    // Se já existem itens de OPME vinculados, "Possui OPME" precisa ficar Sim.
+    if (lista.length > 0) {
+      setForm((prev) => (prev.possuiOpme === true ? prev : { ...prev, possuiOpme: true }))
+    }
     setOpmePopulated(true)
   }, [editing, opmeQuery.data, opmePopulated])
 
@@ -324,6 +330,22 @@ export function SolicitacaoCirurgiaPage() {
 
   function updateForm(patch: Partial<FormState>) {
     setForm((prev) => ({ ...prev, ...patch }))
+  }
+
+  function alterarPossuiOpme(valor: string) {
+    const proximo: boolean | null = valor === 'sim' ? true : valor === 'nao' ? false : null
+    if (proximo === false) {
+      const temItens = opmeRows.some(
+        (o) => o.item.trim() || o.descricao.trim() || o.fornecedor.trim(),
+      )
+      if (temItens) {
+        const confirmado = window.confirm(
+          'Existem itens de OPME preenchidos. Ao marcar “Possui OPME? = Não” e salvar, esses itens serão removidos. Continuar?',
+        )
+        if (!confirmado) return
+      }
+    }
+    updateForm({ possuiOpme: proximo })
   }
 
   function trocarModoPaciente(modo: 'existente' | 'novo') {
@@ -421,7 +443,10 @@ export function SolicitacaoCirurgiaPage() {
     if (!form.sexo) return 'Informe o sexo do paciente.'
     if (!form.dataNascimento) return 'Informe a data de nascimento do paciente.'
     if (!form.convenio.trim()) return 'Informe o convênio.'
-    if (!form.celular.trim() && !form.telefone.trim()) return 'Informe o celular do paciente.'
+    if (!form.celular.trim() && !form.telefone.trim()) return 'Informe o celular (ou telefone) do paciente.'
+    if (form.possuiOpme === null) return 'Informe se possui OPME.'
+    if (form.alergicoLatex === null) return 'Informe se o paciente é alérgico a látex.'
+    if (form.necessidadesEspeciais === null) return 'Informe se o paciente tem necessidades especiais.'
     if (!form.dataPrevista) return 'Informe a data prevista.'
     if (!form.horaPrevista.trim()) return 'Informe a hora prevista.'
     if (!form.duracao.trim()) return 'Informe a duração.'
@@ -447,6 +472,17 @@ export function SolicitacaoCirurgiaPage() {
     }
     if (editing && !opmePopulated) {
       setError('Aguarde o carregamento dos itens OPME para salvar.')
+      return
+    }
+    if (
+      rascunho &&
+      editing &&
+      cirurgiaQuery.data &&
+      !cirurgiaQuery.data.rascunho &&
+      !window.confirm(
+        'Esta solicitação já foi enviada. Salvar como rascunho vai voltar o status para rascunho. Continuar?',
+      )
+    ) {
       return
     }
     setSaving(rascunho ? 'rascunho' : 'enviar')
@@ -504,7 +540,7 @@ export function SolicitacaoCirurgiaPage() {
         hospital: form.hospital.trim() || null,
         dataPrevista: form.dataPrevista || null,
         tipo: form.carater,
-        temOpme: form.possuiOpme,
+        temOpme: form.possuiOpme === true,
         solicitacao: form.solicitacao,
         rascunho,
         validarCompleto: !rascunho,
@@ -542,7 +578,7 @@ export function SolicitacaoCirurgiaPage() {
             observacoes: c.observacoes.trim(),
             quantidade: c.quantidade,
           })),
-        opme: form.possuiOpme
+        opme: form.possuiOpme === true
           ? opmeRows
               .filter((o) => o.item.trim())
               .map((o) => ({
@@ -592,6 +628,7 @@ export function SolicitacaoCirurgiaPage() {
         }
         return
       }
+      toast.success(rascunho ? 'Rascunho salvo com sucesso.' : 'Solicitação enviada com sucesso.')
       navigate('/cirurgias')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível salvar a solicitação.')
@@ -667,6 +704,13 @@ export function SolicitacaoCirurgiaPage() {
 
       <form
         className="flex flex-col gap-5 pb-4"
+        onKeyDown={(event) => {
+          // Enter em campos de texto não deve enviar o formulário inteiro;
+          // o envio acontece somente pelo botão "Enviar".
+          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+            event.preventDefault()
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           void salvar(false)
@@ -849,6 +893,7 @@ export function SolicitacaoCirurgiaPage() {
                 value={form.convenio}
                 onValueChange={(value) => updateForm({ convenio: value })}
                 suggestions={convenios}
+                highlightLastUsed={false}
                 placeholder="Ex.: BRADESCO SAÚDE"
               />
             </Field>
@@ -858,6 +903,7 @@ export function SolicitacaoCirurgiaPage() {
                 value={form.plano}
                 onValueChange={(value) => updateForm({ plano: value })}
                 suggestions={planos}
+                highlightLastUsed={false}
                 placeholder="Ex.: Enfermaria / Apartamento"
               />
             </Field>
@@ -895,7 +941,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Celular" required>
+            <Field label="Celular (ou telefone)" required>
               <Input
                 id="sc-celular"
                 value={form.celular}
@@ -980,10 +1026,11 @@ export function SolicitacaoCirurgiaPage() {
             <Field label="Possui OPME?" required>
               <select
                 id="sc-opme"
-                value={form.possuiOpme ? 'sim' : 'nao'}
-                onChange={(event) => updateForm({ possuiOpme: event.target.value === 'sim' })}
+                value={form.possuiOpme === null ? '' : form.possuiOpme ? 'sim' : 'nao'}
+                onChange={(event) => alterarPossuiOpme(event.target.value)}
                 className={SELECT_CLASS}
               >
+                <option value="">Selecione…</option>
                 <option value="nao">Não</option>
                 <option value="sim">Sim</option>
               </select>
@@ -1106,22 +1153,32 @@ export function SolicitacaoCirurgiaPage() {
           <div className="grid gap-4 md:grid-cols-2">
             <Field label="Alérgico a látex?" required>
               <select
-                value={form.alergicoLatex ? 'sim' : 'nao'}
+                value={form.alergicoLatex === null ? '' : form.alergicoLatex ? 'sim' : 'nao'}
                 id="sc-latex"
-                onChange={(event) => updateForm({ alergicoLatex: event.target.value === 'sim' })}
+                onChange={(event) =>
+                  updateForm({
+                    alergicoLatex: event.target.value === '' ? null : event.target.value === 'sim',
+                  })
+                }
                 className={SELECT_CLASS}
               >
+                <option value="">Selecione…</option>
                 <option value="nao">Não</option>
                 <option value="sim">Sim</option>
               </select>
             </Field>
             <Field label="Necessidades especiais?" required>
               <select
-                value={form.necessidadesEspeciais ? 'sim' : 'nao'}
+                value={form.necessidadesEspeciais === null ? '' : form.necessidadesEspeciais ? 'sim' : 'nao'}
                 id="sc-necessidades"
-                onChange={(event) => updateForm({ necessidadesEspeciais: event.target.value === 'sim' })}
+                onChange={(event) =>
+                  updateForm({
+                    necessidadesEspeciais: event.target.value === '' ? null : event.target.value === 'sim',
+                  })
+                }
                 className={SELECT_CLASS}
               >
+                <option value="">Selecione…</option>
                 <option value="nao">Não</option>
                 <option value="sim">Sim</option>
               </select>
@@ -1226,13 +1283,13 @@ export function SolicitacaoCirurgiaPage() {
 
         {/* 9. OPME */}
         <Section icon={<Package className="size-4" />} title="OPME">
-          {!form.possuiOpme ? (
+          {form.possuiOpme !== true ? (
             <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
               Marque “Possui OPME? = Sim” na seção Agenda para incluir materiais.
             </p>
           ) : null}
           <div className="flex flex-col gap-3">
-            {form.possuiOpme &&
+            {form.possuiOpme === true &&
               opmeRows.map((row) => (
                 <div key={row.key} className="grid gap-3 rounded-lg border bg-background p-3 md:grid-cols-12 md:items-end">
                   <Field label="OPME (material)" required className="md:col-span-3">
@@ -1305,7 +1362,7 @@ export function SolicitacaoCirurgiaPage() {
             <div>
               <Button
                 variant="outline"
-                disabled={!form.possuiOpme}
+                disabled={form.possuiOpme !== true}
                 onClick={() =>
                   addRow(setOpmeRows, { key: uid(), item: '', descricao: '', quantidade: 1, fornecedor: '' })
                 }
@@ -1632,7 +1689,7 @@ export function SolicitacaoCirurgiaPage() {
         {/* Rodapé fixo */}
         <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background/95 px-4 py-3 shadow-sm backdrop-blur">
           <p className="text-xs text-muted-foreground">
-            {form.possuiOpme ? 'OPME: Sim' : 'OPME: Não'}
+            {form.possuiOpme === null ? 'OPME: não informado' : form.possuiOpme ? 'OPME: Sim' : 'OPME: Não'}
             {editing ? ' · Editando solicitação existente' : ' · Nova solicitação'}
           </p>
           <div className="flex flex-wrap items-center gap-2">

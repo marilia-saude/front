@@ -182,8 +182,8 @@ export interface Cirurgia {
   acomodacao?: string | null
   classificacaoGestacional?: string | null
   idadeGestacional?: string | null
-  alergicoLatex?: boolean
-  necessidadesEspeciais?: boolean
+  alergicoLatex?: boolean | null
+  necessidadesEspeciais?: boolean | null
   procedimentos?: ProcedimentoItem[]
   indicacaoClinica?: string | null
   equipamentos?: EquipamentoItem[]
