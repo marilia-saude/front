@@ -150,7 +150,12 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
   function alternarOpme(temOpme: boolean) {
     if (!cirurgiaId) return
-    if (!temOpme && (opme.data ?? []).length > 0) {
+    // Sem a lista de OPME carregada não dá para saber se existem itens para confirmar.
+    if (opme.isLoading || opme.isError || !opme.data) {
+      setError('Aguarde o carregamento dos itens de OPME para alterar esta opção.')
+      return
+    }
+    if (!temOpme && opme.data.length > 0) {
       if (
         !window.confirm(
           'Existem itens de OPME vinculados. Ao marcar “OPME: Não”, esses itens serão removidos. Continuar?',
@@ -311,7 +316,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                   <Button
                     size="sm"
                     variant={item.temOpme ? 'secondary' : 'ghost'}
-                    disabled={acting}
+                    disabled={acting || opme.isLoading || opme.isError || !opme.data}
                     onClick={() => void alternarOpme(true)}
                   >
                     Sim
@@ -319,7 +324,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                   <Button
                     size="sm"
                     variant={!item.temOpme ? 'secondary' : 'ghost'}
-                    disabled={acting}
+                    disabled={acting || opme.isLoading || opme.isError || !opme.data}
                     onClick={() => void alternarOpme(false)}
                   >
                     Não
