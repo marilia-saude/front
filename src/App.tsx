@@ -12,6 +12,7 @@ import { VisaoGeralPage } from '@/pages/VisaoGeral'
 import { MedicosPage } from '@/pages/Medicos'
 import { PacientesPage } from '@/pages/Pacientes'
 import { CirurgiasPage } from '@/pages/Cirurgias'
+import { SolicitacaoCirurgiaPage } from '@/pages/SolicitacaoCirurgia'
 import { AutorizacoesPage } from '@/pages/Autorizacoes'
 import { OpmePage } from '@/pages/Opme'
 import { AgendaPage } from '@/pages/Agenda'
@@ -80,15 +81,17 @@ export function App() {
             <Route path="/medicos" element={<MedicosPage />} />
             <Route path="/pacientes" element={<PacientesPage />} />
             <Route path="/cirurgias" element={<CirurgiasPage />} />
+            <Route path="/cirurgias/nova" element={<SolicitacaoCirurgiaPage />} />
+            <Route path="/cirurgias/:cirurgiaId/editar" element={<SolicitacaoCirurgiaPage />} />
             <Route path="/autorizacoes" element={<AutorizacoesPage />} />
             <Route path="/opme" element={<OpmePage />} />
             <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/relatorios" element={<RelatoriosPage />} />
             <Route element={<RequireRole roles={['admin', 'user']} />}>
-              <Route path="/financeiro" element={<FinanceiroPage />} />
               <Route path="/realizadas" element={<RealizadasPage />} />
             </Route>
             <Route element={<RequireRole roles={['admin']} />}>
+              <Route path="/financeiro" element={<FinanceiroPage />} />
               <Route path="/gestao" element={<GestaoPage />} />
             </Route>
           </Route>

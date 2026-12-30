@@ -301,7 +301,7 @@ function CadastrarModal({ open, onOpenChange, onCreated }: { open: boolean; onOp
         medicoId: String(form.get('medicoId') ?? ''),
         procedimento: String(form.get('procedimento') ?? ''),
         hospital: String(form.get('hospital') ?? '') || null,
-        tipo: String(form.get('tipo') ?? 'eletiva'),
+        tipo: (String(form.get('tipo') ?? 'eletiva') === 'urgencia' ? 'urgencia' : 'eletiva') as 'eletiva' | 'urgencia',
         guia: String(form.get('guia') ?? '').trim() || null,
         temOpme,
       })

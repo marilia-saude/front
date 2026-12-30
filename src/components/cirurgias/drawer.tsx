@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, FileDown, FileText, History, Loader2, Package, Trash2, Wallet } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { CalendarDays, FileDown, FileText, History, Loader2, Package, Pencil, Trash2, Wallet } from 'lucide-react'
+import { useAuth } from '@/stores/auth'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,6 +51,9 @@ type PendingRemove = {
 
 export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const role = useAuth((state) => state.user?.type ?? 'user')
+  const isAdmin = role === 'admin'
   const [acting, setActing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [docFile, setDocFile] = useState<File | null>(null)
@@ -83,7 +88,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   const financeiro = useQuery({
     queryKey: ['financeiro'],
     queryFn: () => api.financeiro.list(),
-    enabled: cirurgiaId !== null,
+    enabled: cirurgiaId !== null && isAdmin,
   })
   const docs = useQuery({
     queryKey: ['arquivos', 'cirurgia', cirurgiaId],
@@ -103,7 +108,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   const [novaEvolucao, setNovaEvolucao] = useState('')
   const [savingEvolucao, setSavingEvolucao] = useState(false)
 
-  const lancamentos = (financeiro.data ?? []).filter((l) => l.cirurgiaId === cirurgiaId)
+  const lancamentos = isAdmin ? (financeiro.data ?? []).filter((l) => l.cirurgiaId === cirurgiaId) : []
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ['cirurgias'] })
@@ -170,13 +175,13 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     event.preventDefault()
     if (!cirurgiaId) return
     const form = new FormData(event.currentTarget)
-    const values = {
+    const values: Partial<import('@/lib/types').Cirurgia> = {
       guia: String(form.get('guia') ?? '') || null,
       validadeAut: String(form.get('validadeAut') ?? '') || null,
       envio: (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null,
-      repasse: String(form.get('repasse') ?? '') || null,
       motivo: String(form.get('motivo') ?? '') || null,
     }
+    if (isAdmin) values.repasse = String(form.get('repasse') ?? '') || null
     await runAction(async () => {
       await api.cirurgias.update(cirurgiaId, values as Partial<import('@/lib/types').Cirurgia>)
       await refresh()
@@ -215,6 +220,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
         tipo: 'documento',
         medicoId: item.medicoId,
         pacienteId: item.pacienteId,
+        cirurgiaId: item.id,
         hospital: item.hospital ?? undefined,
         data: new Date().toISOString().slice(0, 10),
       })
@@ -268,11 +274,23 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
                 <Badge variant="secondary">{item.tipo === 'urgencia' ? 'Urgência' : 'Eletiva'}</Badge>
+                {item.rascunho ? <Badge variant="muted">Rascunho</Badge> : null}
                 <Badge variant="outline">Cobrança: {item.cobranca}</Badge>
                 <Badge variant={item.temOpme ? 'success' : 'muted'}>OPME: {item.temOpme ? 'Sim' : 'Não'}</Badge>
                 <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/cirurgias/${item.id}/editar`)
+                  }}
+                >
+                  <Pencil aria-hidden="true" />
+                  Editar formulário
+                </Button>
                 <Button size="sm" variant="outline" disabled={pdfLoading} onClick={() => void exportarPdfIndividual()}>
                   {pdfLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
                   {pdfLoading ? 'Gerando PDF…' : 'Baixar PDF desta cirurgia'}
@@ -376,10 +394,12 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                     <option value="email">E-mail</option>
                   </select>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="d-repasse">Repasse</Label>
-                  <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
-                </div>
+                {isAdmin ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="d-repasse">Repasse</Label>
+                    <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
+                  </div>
+                ) : null}
                 <div className="col-span-2 flex flex-col gap-1.5">
                   <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
                   <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
@@ -533,20 +553,22 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               )}
             </Section>
 
-            <Section icon={<Wallet className="size-4" />} title="Financeiro vinculado">
-              {lancamentos.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nenhum lançamento vinculado a esta cirurgia.</p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {lancamentos.map((l) => (
-                    <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                      <span>{l.descricao} · {l.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
-                      <Badge variant={l.status === 'pago' ? 'success' : 'muted'}>{l.status}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
+            {isAdmin ? (
+              <Section icon={<Wallet className="size-4" />} title="Financeiro vinculado">
+                {lancamentos.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nenhum lançamento vinculado a esta cirurgia.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {lancamentos.map((l) => (
+                      <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
+                        <span>{l.descricao} · {l.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                        <Badge variant={l.status === 'pago' ? 'success' : 'muted'}>{l.status}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Section>
+            ) : null}
 
             <Section icon={<FileText className="size-4" />} title="Documentos">
               {(docs.data ?? []).length === 0 ? (
@@ -578,18 +600,20 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               </div>
             </Section>
 
-            <DangerZone
-              description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações, OPME ou agendamentos vinculados, remova-os primeiro."
-              buttonLabel="Excluir solicitação"
-              onDelete={async () => {
-                if (!cirurgiaId) return
-                await api.cirurgias.remove(cirurgiaId)
-                await refresh()
-                setError(null)
-                setPendingRemove(null)
-                onClose()
-              }}
-            />
+            {role !== 'assistent' ? (
+              <DangerZone
+                description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações ou agendamentos vinculados, remova-os primeiro."
+                buttonLabel="Excluir solicitação"
+                onDelete={async () => {
+                  if (!cirurgiaId) return
+                  await api.cirurgias.remove(cirurgiaId)
+                  await refresh()
+                  setError(null)
+                  setPendingRemove(null)
+                  onClose()
+                }}
+              />
+            ) : null}
           </div>
         )}
       </Modal>
