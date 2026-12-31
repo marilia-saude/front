@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { LifeBuoy, LogOut, Settings, ShieldCheck } from 'lucide-react'
 import { BrandLogo } from '@/components/brand-logo'
-import { navItems } from '@/lib/navigation'
+import { navItemsFor } from '@/lib/navigation'
 import { useAuth } from '@/stores/auth'
 import { cn } from '@/lib/utils'
 
@@ -9,19 +9,12 @@ type AppSidebarProps = {
   onNavigate?: () => void
 }
 
-// Financeiro é exclusivo do administrador; assistent também não acessa realizadas.
-const ROLE_HREF_DENY: Record<string, string[]> = {
-  admin: [],
-  user: ['/financeiro'],
-  assistent: ['/financeiro', '/realizadas'],
-}
-
 export function AppSidebar({ onNavigate }: AppSidebarProps) {
   const { pathname } = useLocation()
   const type = useAuth((state) => state.user?.type ?? 'user')
-  const denied = ROLE_HREF_DENY[type] ?? []
-  const visibleItems = navItems.filter((item) => !denied.includes(item.href))
+  const visibleItems = navItemsFor(type)
   const isAdmin = type === 'admin'
+  const isMedico = type === 'medico'
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -110,24 +103,28 @@ export function AppSidebar({ onNavigate }: AppSidebarProps) {
 
       <div className="border-t border-sidebar-border p-3">
         <ul className="flex flex-col gap-0.5">
-          <li>
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
-            >
-              <Settings className="size-4 text-sidebar-foreground/70" aria-hidden="true" />
-              Configurações
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
-            >
-              <LifeBuoy className="size-4 text-sidebar-foreground/70" aria-hidden="true" />
-              Suporte
-            </button>
-          </li>
+          {!isMedico && (
+            <>
+              <li>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                >
+                  <Settings className="size-4 text-sidebar-foreground/70" aria-hidden="true" />
+                  Configurações
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                >
+                  <LifeBuoy className="size-4 text-sidebar-foreground/70" aria-hidden="true" />
+                  Suporte
+                </button>
+              </li>
+            </>
+          )}
           <li>
             <Link
               to="/login"

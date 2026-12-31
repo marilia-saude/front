@@ -6,6 +6,7 @@ import type {
   Autorizacao,
   Bloqueio,
   Cirurgia,
+  Device,
   Evolucao,
   Lancamento,
   Medico,
@@ -20,6 +21,7 @@ import type {
   SolicitacaoItem,
   SolicitacaoResumo,
   Sugestoes,
+  TwoFactorChallenge,
   User,
 } from '@/lib/types'
 
@@ -43,7 +45,7 @@ type PacienteInput = {
 
 type CirurgiaInput = Partial<Cirurgia> & {
   pacienteId: string
-  medicoId: string
+  medicoId?: string
   procedimento?: string
   opme?: OpmeFormItem[]
   validarCompleto?: boolean
@@ -51,6 +53,43 @@ type CirurgiaInput = Partial<Cirurgia> & {
 
 const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 const API_PREFIX = `${BASE_URL}/api/v1`
+const DEVICE_STORAGE_KEY = 'mm.deviceId'
+
+/** Identificador persistente do computador/navegador (usado na autorização de dispositivos). */
+export function getDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_STORAGE_KEY)
+    if (existing && existing.trim()) return existing.trim()
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    localStorage.setItem(DEVICE_STORAGE_KEY, generated)
+    return generated
+  } catch {
+    return 'dispositivo-local'
+  }
+}
+
+export function getDeviceName(): string {
+  try {
+    const ua = navigator.userAgent || ''
+    const platform = /Windows/i.test(ua)
+      ? 'Windows'
+      : /Mac/i.test(ua)
+        ? 'Mac'
+        : /Android/i.test(ua)
+          ? 'Android'
+          : /iPhone|iPad/i.test(ua)
+            ? 'iOS'
+            : /Linux/i.test(ua)
+              ? 'Linux'
+              : 'Computador'
+    return `Navegador em ${platform}`
+  } catch {
+    return 'Computador'
+  }
+}
 
 export class ApiError extends Error {
   status: number
@@ -89,8 +128,11 @@ interface Envelope<T> {
 const TECHNICAL =
   /\b(fetch|network|econn|enotfound|etimedout|timeout|mongo|mongoose|undefined|null|typeerror|stack|socket|xhr|abort)\b/i
 
-function friendlyMessage(path: string, status: number, message?: string): string {
-  if (status === 401 && path === '/auth/login') return 'E-mail ou senha incorretos.'
+function friendlyMessage(path: string, status: number, message?: string, code?: string): string {
+  // Erros de dispositivo/2FA têm prioridade sobre a mensagem genérica de login.
+  const deviceCodes = ['DEVICE_PENDING', 'DEVICE_REVOKED', 'DEVICE_INVALID', 'DEVICE_NOT_AUTHORIZED', 'SESSION_DEVICE_REQUIRED']
+  if (status === 401 && path === '/auth/login' && !code) return 'E-mail ou senha incorretos.'
+  if (code && deviceCodes.includes(code) && message && message.trim()) return message.trim()
   if (status >= 500) return 'Tivemos um problema momentâneo. Tente de novo em instantes.'
   if (status === 401) return 'Sua sessão expirou. Entre novamente.'
   if (message && message.trim() && !TECHNICAL.test(message)) return message.trim()
@@ -105,6 +147,7 @@ function friendlyMessage(path: string, status: number, message?: string): string
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = readToken()
+  const deviceId = getDeviceId()
 
   let response: Response
   try {
@@ -112,6 +155,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init,
       headers: {
         'Content-Type': 'application/json',
+        'X-Device-Id': deviceId,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(init.headers ?? {}),
       },
@@ -123,8 +167,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const payload = (await response.json().catch(() => null)) as Envelope<T> | null
 
   if (!response.ok || !payload?.success) {
+    const code = payload?.code
+    if (
+      typeof code === 'string' &&
+      (code === 'DEVICE_REVOKED' || code === 'DEVICE_NOT_AUTHORIZED' || code === 'SESSION_DEVICE_REQUIRED')
+    ) {
+      // Dispositivo revogado/sessão sem vínculo: encerra a sessão e volta ao login.
+      try {
+        localStorage.removeItem('mm.auth')
+      } catch {
+        // ignora armazenamento indisponível
+      }
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        window.location.replace('/login?aviso=dispositivo-bloqueado')
+      }
+    }
     throw new ApiError(
-      friendlyMessage(path, response.status, payload?.message),
+      friendlyMessage(path, response.status, payload?.message, payload?.code),
       response.status,
       payload ?? undefined,
     )
@@ -150,10 +209,15 @@ export const api = {
         '/auth/register',
         { method: 'POST', body: JSON.stringify(input) },
       ),
-    login: (input: { email: string; password: string }) =>
-      request<AuthSession>('/auth/login', { method: 'POST', body: JSON.stringify(input) }),
+    login: (input: { email: string; password: string; deviceId?: string; deviceName?: string }) =>
+      request<AuthSession | TwoFactorChallenge>('/auth/login', { method: 'POST', body: JSON.stringify(input) }),
+    login2fa: (input: { email: string; code: string; deviceId?: string; deviceName?: string }) =>
+      request<AuthSession>('/auth/login/2fa', { method: 'POST', body: JSON.stringify(input) }),
     verifyEmail: (token: string) =>
-      request<AuthSession>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
+      request<{ verified: true; message: string }>('/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      }),
     resendVerification: (email: string) =>
       request<{ message: string; verificationUrl: string | null }>('/auth/resend-verification', {
         method: 'POST',
@@ -179,14 +243,28 @@ export const api = {
       name: string
       email: string
       password: string
-      type: 'user' | 'admin' | 'assistent'
+      type: 'user' | 'admin' | 'assistent' | 'medico'
+      medicoId?: string | null
       plan?: string
       status: 'active' | 'inactive' | 'blocked'
     }) => request<AdminUser>('/users', { method: 'POST', body: JSON.stringify(input) }),
     update: (
       id: string,
-      input: { name?: string; email?: string; password?: string; type?: 'user' | 'admin' | 'assistent'; status?: 'active' | 'inactive' | 'blocked' },
+      input: {
+        name?: string
+        email?: string
+        password?: string
+        type?: 'user' | 'admin' | 'assistent' | 'medico'
+        medicoId?: string | null
+        status?: 'active' | 'inactive' | 'blocked'
+      },
     ) => request<AdminUser>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+    devices: (id: string) => request<Device[]>(`/users/${id}/devices`),
+    updateDevice: (id: string, deviceId: string, status: 'authorized' | 'revoked') =>
+      request<Device>(`/users/${id}/devices/${encodeURIComponent(deviceId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
     setStatus: (id: string, status: 'active' | 'inactive' | 'blocked') =>
       request<AdminUser>(`/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     setPassword: (id: string, newPassword: string) =>
@@ -221,8 +299,16 @@ export const api = {
   },
 
   cirurgias: {
-    list: (filters: { etapa?: string; status?: string; medicoId?: string; pacienteId?: string } = {}) =>
-      request<Cirurgia[]>(`/cirurgias${query(filters)}`),
+    list: (filters: {
+      etapa?: string
+      status?: string
+      medicoId?: string
+      pacienteId?: string
+      atrasoHospital?: string | number
+      atrasoConvenio?: string | number
+      liminar?: string | number
+      parcial?: string | number
+    } = {}) => request<Cirurgia[]>(`/cirurgias${query(filters)}`),
     pipeline: () => request<{ etapas: string[]; totais: Record<string, number> }>('/cirurgias/pipeline'),
     get: (id: string) => request<Cirurgia>(`/cirurgias/${id}`),
     sugestoes: () => request<Sugestoes>('/cirurgias/sugestoes'),
@@ -238,8 +324,17 @@ export const api = {
       create: (cirurgiaId: string, texto: string) =>
         request<Evolucao>(`/cirurgias/${cirurgiaId}/evolucoes`, { method: 'POST', body: JSON.stringify({ texto }) }),
     },
-    solicitacoes: (filters: { search?: string; solicitacao?: string; medicoId?: string; hospital?: string; convenio?: string } = {}) =>
-      request<SolicitacaoItem[]>(`/cirurgias/solicitacoes${query(filters)}`),
+    solicitacoes: (filters: {
+      search?: string
+      solicitacao?: string
+      medicoId?: string
+      hospital?: string
+      convenio?: string
+      atrasoHospital?: string | number
+      atrasoConvenio?: string | number
+      liminar?: string | number
+      parcial?: string | number
+    } = {}) => request<SolicitacaoItem[]>(`/cirurgias/solicitacoes${query(filters)}`),
     solicitacoesResumo: () => request<SolicitacaoResumo>('/cirurgias/solicitacoes/resumo'),
     setSolicitacao: (id: string, solicitacao: string) =>
       request<Cirurgia>(`/cirurgias/${id}/solicitacao`, { method: 'PATCH', body: JSON.stringify({ solicitacao }) }),

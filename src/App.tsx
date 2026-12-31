@@ -50,7 +50,8 @@ function RequireAuth() {
   return <Outlet />
 }
 
-// Controle de rota por papel (espelha a API: assistent não acessa financeiro).
+// Controle de rota por papel (espelha a API: assistent não acessa financeiro/realizadas;
+// médico só acessa Visão Geral, Cirurgias, Pacientes e Agenda).
 function RequireRole({ roles }: { roles: UserType[] }) {
   const type = useAuth((state) => state.user?.type ?? 'user')
   if (!roles.includes(type)) return <Navigate to="/visao-geral" replace />
@@ -78,15 +79,19 @@ export function App() {
           <Route element={<Painel />}>
             <Route path="/" element={<Navigate to="/visao-geral" replace />} />
             <Route path="/visao-geral" element={<VisaoGeralPage />} />
-            <Route path="/medicos" element={<MedicosPage />} />
             <Route path="/pacientes" element={<PacientesPage />} />
             <Route path="/cirurgias" element={<CirurgiasPage />} />
             <Route path="/cirurgias/nova" element={<SolicitacaoCirurgiaPage />} />
             <Route path="/cirurgias/:cirurgiaId/editar" element={<SolicitacaoCirurgiaPage />} />
-            <Route path="/autorizacoes" element={<AutorizacoesPage />} />
-            <Route path="/opme" element={<OpmePage />} />
             <Route path="/agenda" element={<AgendaPage />} />
-            <Route path="/relatorios" element={<RelatoriosPage />} />
+            <Route element={<RequireRole roles={['admin', 'user', 'assistent']} />}>
+              <Route path="/medicos" element={<MedicosPage />} />
+              <Route path="/autorizacoes" element={<AutorizacoesPage />} />
+              <Route path="/opme" element={<OpmePage />} />
+            </Route>
+            <Route element={<RequireRole roles={['admin', 'user']} />}>
+              <Route path="/relatorios" element={<RelatoriosPage />} />
+            </Route>
             <Route element={<RequireRole roles={['admin', 'user']} />}>
               <Route path="/realizadas" element={<RealizadasPage />} />
             </Route>

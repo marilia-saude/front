@@ -1,4 +1,4 @@
-export type UserType = 'user' | 'admin' | 'assistent'
+export type UserType = 'user' | 'admin' | 'assistent' | 'medico'
 
 export interface User {
   id: string
@@ -9,6 +9,8 @@ export interface User {
   plan: string
   emailVerified?: boolean
   status?: 'active' | 'inactive' | 'blocked'
+  /** Vínculo do usuário tipo `medico` com o cadastro de médicos. */
+  medicoId?: string | null
 }
 
 export interface AuthSession {
@@ -21,7 +23,29 @@ export type AdminUserStatus = 'active' | 'inactive' | 'blocked'
 export interface AdminUser extends User {
   status: AdminUserStatus
   emailVerified: boolean
+  twoFactorEnabled?: boolean
   createdAt: string
+}
+
+export interface Device {
+  id: string
+  deviceId: string
+  name: string
+  status: 'pending' | 'authorized' | 'revoked'
+  userAgent: string | null
+  lastSeenAt: string | null
+  authorizedAt: string | null
+  revokedAt: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface TwoFactorChallenge {
+  requires2fa: true
+  email: string
+  message: string
+  /** Somente em desenvolvimento, sem provedor de e-mail configurado. */
+  devCode?: string
 }
 
 export interface Medico {
@@ -105,7 +129,13 @@ export interface SolicitacaoResumo {
   totais: Record<SolicitacaoStatus, number>
   total: number
   validadesVencendo: number
+  atrasoHospital: number
+  atrasoConvenio: number
+  liminar: number
+  parcial: number
 }
+
+export type FiltroIndicador = 'atrasoHospital' | 'atrasoConvenio' | 'liminar' | 'parcial'
 
 export interface RealizadasResumo {
   total: number
@@ -190,6 +220,17 @@ export interface Cirurgia {
   sangue?: SangueItem[]
   caixas?: CaixaItem[]
   rascunho?: boolean
+  /** Datas de envio e vencimentos (ISO YYYY-MM-DD). */
+  dataEntrada?: string | null
+  vencimentoHospital?: string | null
+  vencimentoConvenio?: string | null
+  /** Indicadores da Visão Geral. */
+  liminar?: boolean
+  parcial?: boolean
+  atrasoHospital?: boolean
+  atrasoConvenio?: boolean
+  diasAtrasoHospital?: number
+  diasAtrasoConvenio?: number
 }
 
 export interface Sugestoes {

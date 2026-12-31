@@ -35,7 +35,7 @@ function fmtDate(value: string | null): string {
 export function FinanceiroPage() {
   const queryClient = useQueryClient()
   const type = useAuth((state) => state.user?.type ?? 'user')
-  const canWrite = type === 'admin' || type === 'user'
+  const canWrite = type === 'admin'
 
   const [search, setSearch] = useState('')
   const [tipo, setTipo] = useState('')

@@ -74,3 +74,16 @@ export const navItems: NavItem[] = [
     description: 'Honorários, repasses e controle financeiro.',
   },
 ]
+
+// Menu por papel (espelha a API): o médico só acessa os próprios processos.
+export const ROLE_HREF_DENY: Record<string, string[]> = {
+  admin: [],
+  user: ['/financeiro'],
+  assistent: ['/financeiro', '/realizadas', '/relatorios'],
+  medico: ['/medicos', '/realizadas', '/autorizacoes', '/opme', '/relatorios', '/financeiro'],
+}
+
+export function navItemsFor(type: string | undefined | null): NavItem[] {
+  const denied = ROLE_HREF_DENY[type ?? 'user'] ?? []
+  return navItems.filter((item) => !denied.includes(item.href))
+}

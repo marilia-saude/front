@@ -77,6 +77,7 @@ export function PacientesPage() {
   const queryClient = useQueryClient()
   const type = useAuth((state) => state.user?.type ?? 'user')
   const canWrite = type === 'admin' || type === 'user'
+  const isMedico = type === 'medico'
 
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -91,7 +92,7 @@ export function PacientesPage() {
   }, [search])
 
   const todos = useQuery({ queryKey: ['pacientes', 'todos'], queryFn: () => api.pacientes.list() })
-  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list() })
+  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list(), enabled: !isMedico })
   const lista = useQuery({
     queryKey: ['pacientes', 'lista', debounced, convenio, medicoId],
     queryFn: () =>
@@ -108,7 +109,10 @@ export function PacientesPage() {
         .sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [todos.data],
   )
-  const fields = useMemo(() => pacienteFields(medicos.data ?? []), [medicos.data])
+  const fields = useMemo(
+    () => pacienteFields(medicos.data ?? []).filter((f) => !(isMedico && f.name === 'medicoId')),
+    [medicos.data, isMedico],
+  )
   const items = lista.data ?? []
   const filtrando = Boolean(debounced || convenio || medicoId)
 
@@ -174,19 +178,21 @@ export function PacientesPage() {
                 </option>
               ))}
             </select>
-            <select
-              aria-label="Filtrar por médico responsável"
-              className="h-9 rounded-lg border border-input bg-card px-3 text-sm outline-none"
-              value={medicoId}
-              onChange={(event) => setMedicoId(event.target.value)}
-            >
-              <option value="">Todos os médicos</option>
-              {(medicos.data ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome}
-                </option>
-              ))}
-            </select>
+            {!isMedico && (
+              <select
+                aria-label="Filtrar por médico responsável"
+                className="h-9 rounded-lg border border-input bg-card px-3 text-sm outline-none"
+                value={medicoId}
+                onChange={(event) => setMedicoId(event.target.value)}
+              >
+                <option value="">Todos os médicos</option>
+                {(medicos.data ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nome}
+                  </option>
+                ))}
+              </select>
+            )}
             {filtrando ? (
               <Button
                 variant="ghost"
