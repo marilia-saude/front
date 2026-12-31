@@ -21,7 +21,6 @@ import type {
   SolicitacaoItem,
   SolicitacaoResumo,
   Sugestoes,
-  TwoFactorChallenge,
   User,
 } from '@/lib/types'
 
@@ -210,9 +209,7 @@ export const api = {
         { method: 'POST', body: JSON.stringify(input) },
       ),
     login: (input: { email: string; password: string; deviceId?: string; deviceName?: string }) =>
-      request<AuthSession | TwoFactorChallenge>('/auth/login', { method: 'POST', body: JSON.stringify(input) }),
-    login2fa: (input: { email: string; code: string; deviceId?: string; deviceName?: string }) =>
-      request<AuthSession>('/auth/login/2fa', { method: 'POST', body: JSON.stringify(input) }),
+      request<AuthSession>('/auth/login', { method: 'POST', body: JSON.stringify(input) }),
     verifyEmail: (token: string) =>
       request<{ verified: true; message: string }>('/auth/verify-email', {
         method: 'POST',

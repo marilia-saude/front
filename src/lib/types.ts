@@ -40,14 +40,6 @@ export interface Device {
   updatedAt: string | null
 }
 
-export interface TwoFactorChallenge {
-  requires2fa: true
-  email: string
-  message: string
-  /** Somente em desenvolvimento, sem provedor de e-mail configurado. */
-  devCode?: string
-}
-
 export interface Medico {
   id: string
   userId: string
