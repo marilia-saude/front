@@ -83,6 +83,9 @@ export function PacientesPage() {
   const [debounced, setDebounced] = useState('')
   const [convenio, setConvenio] = useState('')
   const [medicoId, setMedicoId] = useState('')
+  const [dataInicio, setDataInicio] = useState('')
+  const [dataFim, setDataFim] = useState('')
+  const [ordenar, setOrdenar] = useState('nome')
   const [createOpen, setCreateOpen] = useState(false)
   const [editing, setEditing] = useState<Paciente | null>(null)
 
@@ -94,12 +97,15 @@ export function PacientesPage() {
   const todos = useQuery({ queryKey: ['pacientes', 'todos'], queryFn: () => api.pacientes.list() })
   const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list(), enabled: !isMedico })
   const lista = useQuery({
-    queryKey: ['pacientes', 'lista', debounced, convenio, medicoId],
+    queryKey: ['pacientes', 'lista', debounced, convenio, medicoId, dataInicio, dataFim, ordenar],
     queryFn: () =>
       api.pacientes.list({
         search: debounced || undefined,
         convenio: convenio || undefined,
         medicoId: medicoId || undefined,
+        dataInicio: dataInicio || undefined,
+        dataFim: dataFim || undefined,
+        sort: ordenar === 'nome' ? undefined : ordenar,
       }),
   })
 
@@ -114,7 +120,7 @@ export function PacientesPage() {
     [medicos.data, isMedico],
   )
   const items = lista.data ?? []
-  const filtrando = Boolean(debounced || convenio || medicoId)
+  const filtrando = Boolean(debounced || convenio || medicoId || dataInicio || dataFim || ordenar !== 'nome')
 
   async function reload() {
     await queryClient.invalidateQueries({ queryKey: ['pacientes'] })
@@ -193,6 +199,32 @@ export function PacientesPage() {
                 ))}
               </select>
             )}
+            <Input
+              type="date"
+              aria-label="Filtrar por data de cadastro inicial"
+              title="Cadastro de"
+              className="h-9 w-auto bg-card"
+              value={dataInicio}
+              onChange={(event) => setDataInicio(event.target.value)}
+            />
+            <Input
+              type="date"
+              aria-label="Filtrar por data de cadastro final"
+              title="Cadastro até"
+              className="h-9 w-auto bg-card"
+              value={dataFim}
+              onChange={(event) => setDataFim(event.target.value)}
+            />
+            <select
+              aria-label="Ordenar pacientes"
+              className="h-9 rounded-lg border border-input bg-card px-3 text-sm outline-none"
+              value={ordenar}
+              onChange={(event) => setOrdenar(event.target.value)}
+            >
+              <option value="nome">Nome (A–Z)</option>
+              <option value="recentes">Cadastro: mais recentes</option>
+              <option value="antigos">Cadastro: mais antigos</option>
+            </select>
             {filtrando ? (
               <Button
                 variant="ghost"
@@ -202,6 +234,9 @@ export function PacientesPage() {
                   setDebounced('')
                   setConvenio('')
                   setMedicoId('')
+                  setDataInicio('')
+                  setDataFim('')
+                  setOrdenar('nome')
                 }}
               >
                 Limpar filtros
@@ -214,7 +249,7 @@ export function PacientesPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/60">
               <tr>
-                {['Nome', 'CPF', 'Carteirinha', 'Convênio', 'Médico responsável', 'Telefone', 'Nascimento', 'Ações'].map((column) => (
+                {['Nome', 'CPF', 'Carteirinha', 'Convênio', 'Médico responsável', 'Telefone', 'Nascimento', 'Cadastro', 'Ações'].map((column) => (
                   <th
                     key={column}
                     scope="col"
@@ -228,13 +263,13 @@ export function PacientesPage() {
             <tbody>
               {lista.isLoading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted-foreground">
                     Carregando…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <EmptyState
                       icon={Inbox}
                       title={filtrando ? `Nenhum resultado${debounced ? ` para "${debounced}"` : ''}` : 'Nenhum paciente cadastrado'}
@@ -257,6 +292,7 @@ export function PacientesPage() {
                     <td className="whitespace-nowrap px-4 py-3">{paciente.medicoNome ?? '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3">{paciente.telefone ?? '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3">{fmtDate(paciente.dataNascimento)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">{fmtDate(paciente.createdAt ?? null)}</td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <Button size="sm" variant="secondary" onClick={() => setEditing(paciente)}>
                         Detalhes

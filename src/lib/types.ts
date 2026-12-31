@@ -50,6 +50,7 @@ export interface Medico {
   telefone: string | null
   email: string | null
   ativo: boolean
+  createdAt?: string | null
 }
 
 export type PacienteSexo = 'masculino' | 'feminino' | 'outro'
@@ -73,6 +74,7 @@ export interface Paciente {
   medicoId: string | null
   medicoNome?: string | null
   observacoes: string | null
+  createdAt?: string | null
 }
 
 export type EtapaCirurgia =
@@ -477,6 +479,7 @@ export interface ArquivoInfo {
   id: string
   userId: string
   ambiente: string
+  storage?: 'bunny' | 'local'
   medicoId: string
   pacienteId: string
   prontuarioId: string | null

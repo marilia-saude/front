@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/alert-dialog'
 import { DangerZone } from '@/components/modules/record-dialog'
-import { api } from '@/lib/api'
+import { abrirArquivoSalvo, api } from '@/lib/api'
 import { printHtml } from '@/lib/print'
 import { buildRelatorioCirurgiasHtml } from '@/lib/reports'
 import { SOLICITACAO_STATUS, type SolicitacaoStatus } from '@/lib/types'
@@ -97,11 +97,10 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     queryKey: ['arquivos', 'cirurgia', cirurgiaId],
     queryFn: () =>
       api.arquivos.list({
-        medicoId: item?.medicoId,
-        pacienteId: item?.pacienteId,
+        cirurgiaId: cirurgiaId ?? undefined,
         limit: 100,
       }),
-    enabled: Boolean(item),
+    enabled: Boolean(item) && Boolean(cirurgiaId),
   })
   const evolucoes = useQuery({
     queryKey: ['evolucoes', cirurgiaId],
@@ -792,11 +791,18 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                           · {d.tipo} · {new Date(d.data).toLocaleDateString('pt-BR')}
                         </span>
                       </span>
-                      {d.cdnUrl && (
-                        <a href={d.cdnUrl} target="_blank" rel="noreferrer" className="font-medium text-success hover:underline">
-                          Abrir
-                        </a>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null)
+                          void abrirArquivoSalvo(d.id).catch((cause: unknown) =>
+                            setError(cause instanceof Error ? cause.message : 'Não foi possível abrir o arquivo.'),
+                          )
+                        }}
+                        className="font-medium text-success hover:underline"
+                      >
+                        Abrir
+                      </button>
                     </li>
                   ))}
                 </ul>

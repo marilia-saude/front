@@ -25,7 +25,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SuggestInput, type SuggestOption } from '@/components/ui/suggest-input'
-import { api } from '@/lib/api'
+import { abrirArquivoSalvo, api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/stores/auth'
 import { SOLICITACAO_STATUS, type PacienteSexo, type SolicitacaoStatus } from '@/lib/types'
@@ -1713,16 +1713,18 @@ export function SolicitacaoCirurgiaPage() {
                             {doc.nomeOriginal}
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
-                            {doc.cdnUrl ? (
-                              <a
-                                href={doc.cdnUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-medium text-success hover:underline"
-                              >
-                                Abrir
-                              </a>
-                            ) : null}
+                            <button
+                              type="button"
+                              className="font-medium text-success hover:underline"
+                              onClick={() => {
+                                setError(null)
+                                void abrirArquivoSalvo(doc.id).catch((cause: unknown) =>
+                                  setError(cause instanceof Error ? cause.message : 'Não foi possível abrir o arquivo.'),
+                                )
+                              }}
+                            >
+                              Abrir
+                            </button>
                             {podeExcluirAnexo ? (
                               <button
                                 type="button"
