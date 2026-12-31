@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { CalendarPlus, ClipboardPlus, UserPlus, Scissors } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useAuth } from '@/stores/auth'
 
 const actions = [
   { label: 'Novo paciente', href: '/pacientes', icon: UserPlus },
@@ -10,6 +11,8 @@ const actions = [
 ]
 
 export function QuickActions() {
+  const role = useAuth((state) => state.user?.type ?? 'user')
+  const visible = role === 'medico' ? actions.filter((a) => a.href === '/cirurgias') : actions
   return (
     <Card>
       <CardHeader>
@@ -17,7 +20,7 @@ export function QuickActions() {
         <CardDescription>Atalhos para as tarefas mais frequentes.</CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
-        {actions.map(({ label, href, icon: Icon }) => (
+        {visible.map(({ label, href, icon: Icon }) => (
           <Link
             key={label}
             to={href}

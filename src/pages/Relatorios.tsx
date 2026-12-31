@@ -632,7 +632,7 @@ export function RelatoriosPage() {
                             >
                               <FileDown aria-hidden="true" />
                             </Button>
-                            {canWrite ? (
+                            {isAdmin ? (
                               <Button
                                 size="sm"
                                 variant="ghost"

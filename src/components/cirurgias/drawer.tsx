@@ -13,6 +13,7 @@ import { api } from '@/lib/api'
 import { printHtml } from '@/lib/print'
 import { buildRelatorioCirurgiasHtml } from '@/lib/reports'
 import { SOLICITACAO_STATUS, type SolicitacaoStatus } from '@/lib/types'
+import { statusBadgeStyle } from '@/lib/status-colors'
 
 export const SOLICITACAO_LABEL: Record<SolicitacaoStatus, string> = {
   pendente: 'Pendente',
@@ -54,6 +55,8 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   const navigate = useNavigate()
   const role = useAuth((state) => state.user?.type ?? 'user')
   const isAdmin = role === 'admin'
+  const isMedico = role === 'medico'
+  const canExportPdf = role === 'admin' || role === 'user'
   const [acting, setActing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [docFile, setDocFile] = useState<File | null>(null)
@@ -187,13 +190,29 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
   async function salvarDados(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!cirurgiaId) return
+    if (!cirurgiaId || !item) return
     const form = new FormData(event.currentTarget)
+    const nextEntrada = String(form.get('dataEntrada') ?? '')
+    const nextHosp = String(form.get('vencimentoHospital') ?? '')
+    const nextConv = String(form.get('vencimentoConvenio') ?? '')
     const values: Partial<import('@/lib/types').Cirurgia> = {
-      guia: String(form.get('guia') ?? '') || null,
-      validadeAut: String(form.get('validadeAut') ?? '') || null,
-      envio: (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null,
-      motivo: String(form.get('motivo') ?? '') || null,
+      dataEntrada: nextEntrada || null,
+      liminar: form.get('liminar') === 'sim',
+      parcial: form.get('parcial') === 'sim',
+    }
+    // Só envia o vencimento se o usuário o alterou; caso contrário a API recalcula
+    // a partir da nova data de envio (dias úteis).
+    if (nextHosp !== (item.vencimentoHospital ?? '')) {
+      values.vencimentoHospital = nextHosp || null
+    }
+    if (nextConv !== (item.vencimentoConvenio ?? '')) {
+      values.vencimentoConvenio = nextConv || null
+    }
+    if (!isMedico) {
+      values.guia = String(form.get('guia') ?? '') || null
+      values.validadeAut = String(form.get('validadeAut') ?? '') || null
+      values.envio = (String(form.get('envio') ?? '') || null) as 'plataforma' | 'email' | null
+      values.motivo = String(form.get('motivo') ?? '') || null
     }
     if (isAdmin) values.repasse = String(form.get('repasse') ?? '') || null
     await runAction(async () => {
@@ -288,11 +307,21 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                 {item.pacienteNome} · {item.convenio ?? 'Sem convênio'} · {item.medicoNome}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
+                <Badge style={statusBadgeStyle(item.solicitacao)}>{SOLICITACAO_LABEL[item.solicitacao]}</Badge>
                 <Badge variant="secondary">{item.tipo === 'urgencia' ? 'Urgência' : 'Eletiva'}</Badge>
                 {item.rascunho ? <Badge variant="muted">Rascunho</Badge> : null}
-                <Badge variant="outline">Cobrança: {item.cobranca}</Badge>
-                <Badge variant={item.temOpme ? 'success' : 'muted'}>OPME: {item.temOpme ? 'Sim' : 'Não'}</Badge>
+                {!isMedico ? <Badge variant="outline">Cobrança: {item.cobranca}</Badge> : null}
+                <Badge
+                  className={item.temOpme ? 'border-transparent font-semibold' : undefined}
+                  style={item.temOpme ? { backgroundColor: '#1FAD7D', color: '#04241A' } : undefined}
+                  variant={item.temOpme ? undefined : 'muted'}
+                >
+                  OPME: {item.temOpme ? 'Sim' : 'Não'}
+                </Badge>
+                {item.liminar ? <Badge className="border-violet-300 bg-violet-500/10 text-violet-700">Liminar</Badge> : null}
+                {item.parcial ? <Badge className="border-indigo-300 bg-indigo-500/10 text-indigo-700">Parcial</Badge> : null}
+                {item.atrasoHospital ? <Badge className="border-red-300 bg-red-500/10 text-red-700">Atraso hospital</Badge> : null}
+                {item.atrasoConvenio ? <Badge className="border-amber-300 bg-amber-500/10 text-amber-700">Atraso convênio</Badge> : null}
                 <SemaforoDot cor={item.semaforo.cor} motivo={item.semaforo.motivo} />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -307,12 +336,14 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                   <Pencil aria-hidden="true" />
                   Editar formulário
                 </Button>
-                <Button size="sm" variant="outline" disabled={pdfLoading} onClick={() => void exportarPdfIndividual()}>
-                  {pdfLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
-                  {pdfLoading ? 'Gerando PDF…' : 'Baixar PDF desta cirurgia'}
-                </Button>
-                <span className="text-xs text-muted-foreground">OPME:</span>
-                <div className="flex rounded-lg border bg-card p-0.5">
+                {canExportPdf && (
+                  <Button size="sm" variant="outline" disabled={pdfLoading} onClick={() => void exportarPdfIndividual()}>
+                    {pdfLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileDown aria-hidden="true" />}
+                    {pdfLoading ? 'Gerando PDF…' : 'Baixar PDF desta cirurgia'}
+                  </Button>
+                )}
+                {isAdmin && <span className="text-xs text-muted-foreground">OPME:</span>}
+                {isAdmin && <div className="flex rounded-lg border bg-card p-0.5">
                   <Button
                     size="sm"
                     variant={item.temOpme ? 'secondary' : 'ghost'}
@@ -329,38 +360,42 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                   >
                     Não
                   </Button>
-                </div>
+                </div>}
               </div>
             </div>
 
             {error ? <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
 
-            <div className="flex flex-col gap-1.5">
-              <Label>Mover solicitação</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {SOLICITACAO_STATUS.filter((s) => s !== item.solicitacao).map((s) => (
-                  <Button key={s} size="sm" variant="secondary" disabled={acting} onClick={() => void setSolicitacao(s)}>
-                    {SOLICITACAO_LABEL[s]}
-                  </Button>
-                ))}
+            {!isMedico && (
+              <div className="flex flex-col gap-1.5">
+                <Label>Mover solicitação</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {SOLICITACAO_STATUS.filter((s) => s !== item.solicitacao).map((s) => (
+                    <Button key={s} size="sm" variant="secondary" disabled={acting} onClick={() => void setSolicitacao(s)}>
+                      {SOLICITACAO_LABEL[s]}
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cobranca">Cobrança</Label>
-              <select
-                id="cobranca"
-                className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none"
-                value={item.cobranca}
-                disabled={acting}
-                onChange={(e) => void setCobranca(e.target.value)}
-              >
-                <option value="pendente">Pendente</option>
-                <option value="faturada">Faturada</option>
-                <option value="paga">Paga</option>
-                <option value="glosada">Glosada</option>
-              </select>
-            </div>
+            {role !== 'assistent' && !isMedico && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="cobranca">Cobrança</Label>
+                <select
+                  id="cobranca"
+                  className="h-10 rounded-lg border border-input bg-transparent px-3 text-sm outline-none"
+                  value={item.cobranca}
+                  disabled={acting}
+                  onChange={(e) => void setCobranca(e.target.value)}
+                >
+                  <option value="pendente">Pendente</option>
+                  <option value="faturada">Faturada</option>
+                  <option value="paga">Paga</option>
+                  <option value="glosada">Glosada</option>
+                </select>
+              </div>
+            )}
 
             <Section icon={<History className="size-4" />} title="Evolução do caso">
               <div className="flex gap-2">
@@ -393,33 +428,69 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
             </Section>
 
             <Section icon={<FileText className="size-4" />} title="Dados da solicitação">
-              <form onSubmit={(e) => void salvarDados(e)} className="grid grid-cols-2 gap-3">
+              <form
+                key={`${item.id}-${item.dataEntrada ?? ''}-${item.vencimentoHospital ?? ''}-${item.vencimentoConvenio ?? ''}`}
+                onSubmit={(e) => void salvarDados(e)}
+                className="grid grid-cols-2 gap-3"
+              >
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="d-guia">Guia / Protocolo</Label>
-                  <Input id="d-guia" name="guia" defaultValue={item.guia ?? ''} placeholder="Nº do aviso/protocolo" className="h-9 bg-card" />
+                  <Label htmlFor="d-entrada">Data de envio</Label>
+                  <Input id="d-entrada" name="dataEntrada" type="date" defaultValue={item.dataEntrada ? item.dataEntrada.slice(0, 10) : ''} className="h-9 bg-card" />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="d-validade">Validade da aut.</Label>
-                  <Input id="d-validade" name="validadeAut" type="date" defaultValue={item.validadeAut ? item.validadeAut.slice(0, 10) : ''} className="h-9 bg-card" />
+                  <Label htmlFor="d-venc-hosp">Venc. hospital</Label>
+                  <Input id="d-venc-hosp" name="vencimentoHospital" type="date" defaultValue={item.vencimentoHospital ? item.vencimentoHospital.slice(0, 10) : ''} className="h-9 bg-card" />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="d-envio">Envio</Label>
-                  <select id="d-envio" name="envio" defaultValue={item.envio ?? ''} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
-                    <option value="">—</option>
-                    <option value="plataforma">Plataforma</option>
-                    <option value="email">E-mail</option>
-                  </select>
+                  <Label htmlFor="d-venc-conv">Venc. convênio</Label>
+                  <Input id="d-venc-conv" name="vencimentoConvenio" type="date" defaultValue={item.vencimentoConvenio ? item.vencimentoConvenio.slice(0, 10) : ''} className="h-9 bg-card" />
                 </div>
-                {isAdmin ? (
+                <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="d-repasse">Repasse</Label>
-                    <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
+                    <Label htmlFor="d-liminar">Liminar</Label>
+                    <select id="d-liminar" name="liminar" defaultValue={item.liminar ? 'sim' : 'nao'} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
+                      <option value="nao">Não</option>
+                      <option value="sim">Sim</option>
+                    </select>
                   </div>
-                ) : null}
-                <div className="col-span-2 flex flex-col gap-1.5">
-                  <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
-                  <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="d-parcial">Parcial</Label>
+                    <select id="d-parcial" name="parcial" defaultValue={item.parcial ? 'sim' : 'nao'} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
+                      <option value="nao">Não</option>
+                      <option value="sim">Sim</option>
+                    </select>
+                  </div>
                 </div>
+                {!isMedico && (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="d-guia">Guia / Protocolo</Label>
+                      <Input id="d-guia" name="guia" defaultValue={item.guia ?? ''} placeholder="Nº do aviso/protocolo" className="h-9 bg-card" />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="d-validade">Validade da aut.</Label>
+                      <Input id="d-validade" name="validadeAut" type="date" defaultValue={item.validadeAut ? item.validadeAut.slice(0, 10) : ''} className="h-9 bg-card" />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="d-envio">Envio</Label>
+                      <select id="d-envio" name="envio" defaultValue={item.envio ?? ''} className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm outline-none">
+                        <option value="">—</option>
+                        <option value="plataforma">Plataforma</option>
+                        <option value="email">E-mail</option>
+                      </select>
+                    </div>
+                    {isAdmin ? (
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="d-repasse">Repasse</Label>
+                        <Input id="d-repasse" name="repasse" defaultValue={item.repasse ?? ''} placeholder="Ex.: HOSPITAL" className="h-9 bg-card" />
+                      </div>
+                    ) : null}
+                    <div className="col-span-2 flex flex-col gap-1.5">
+                      <Label htmlFor="d-motivo">Motivo (negada / cancelada)</Label>
+                      <Input id="d-motivo" name="motivo" defaultValue={item.motivo ?? ''} placeholder="Ex.: paciente desistiu" className="h-9 bg-card" />
+                    </div>
+                  </>
+                )}
                 <div className="col-span-2">
                   <Button type="submit" size="sm" disabled={acting}>Salvar dados</Button>
                 </div>
@@ -428,6 +499,17 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
             <Section icon={<FileText className="size-4" />} title="Dados do formulário">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-3">
+                <Info label="Data de envio" value={item.dataEntrada} />
+                <Info
+                  label="Venc. hospital"
+                  value={item.vencimentoHospital ? `${item.vencimentoHospital}${item.atrasoHospital ? ` (atraso ${item.diasAtrasoHospital}d)` : ''}` : null}
+                />
+                <Info
+                  label="Venc. convênio"
+                  value={item.vencimentoConvenio ? `${item.vencimentoConvenio}${item.atrasoConvenio ? ` (atraso ${item.diasAtrasoConvenio}d)` : ''}` : null}
+                />
+                <Info label="Liminar" value={item.liminar ? 'Sim' : 'Não'} />
+                <Info label="Parcial" value={item.parcial ? 'Sim' : 'Não'} />
                 <Info label="Horário previsto" value={item.horaPrevista} />
                 <Info label="Duração" value={item.duracao} />
                 <Info label="Bloco" value={item.bloco} />
@@ -534,7 +616,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                         {a.convenio} · guia {a.guia ?? '—'} · <strong>{a.status}</strong>
                       </span>
                       <span className="flex gap-1">
-                        {a.status === 'pendente' && (
+                        {a.status === 'pendente' && !isMedico && (
                           <>
                             <Button
                               size="sm"
@@ -562,23 +644,25 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                             </Button>
                           </>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Remover autorização"
-                          onClick={() => {
-                            setRemoveError(null)
-                            setPendingRemove({
-                              title: 'Remover autorização',
-                              message: 'Remover esta autorização vinculada à cirurgia? A cirurgia não será excluída.',
-                              run: async () => {
-                                await api.autorizacoes.remove(a.id)
-                              },
-                            })
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        {isAdmin && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Remover autorização"
+                            onClick={() => {
+                              setRemoveError(null)
+                              setPendingRemove({
+                                title: 'Remover autorização',
+                                message: 'Remover esta autorização vinculada à cirurgia? A cirurgia não será excluída.',
+                                run: async () => {
+                                  await api.autorizacoes.remove(a.id)
+                                },
+                              })
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -603,7 +687,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                         ) : null}
                       </span>
                       <span className="flex gap-1">
-                        {o.status !== 'entregue' && (
+                        {o.status !== 'entregue' && !isMedico && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -617,23 +701,25 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                             Avançar
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Remover item OPME"
-                          onClick={() => {
-                            setRemoveError(null)
-                            setPendingRemove({
-                              title: 'Remover item OPME',
-                              message: `Remover o material "${o.item}" vinculado à cirurgia?`,
-                              run: async () => {
-                                await api.opme.remove(o.id)
-                              },
-                            })
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        {isAdmin && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Remover item OPME"
+                            onClick={() => {
+                              setRemoveError(null)
+                              setPendingRemove({
+                                title: 'Remover item OPME',
+                                message: `Remover o material "${o.item}" vinculado à cirurgia?`,
+                                run: async () => {
+                                  await api.opme.remove(o.id)
+                                },
+                              })
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -651,23 +737,25 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                       <span>
                         {new Date(a.data).toLocaleString('pt-BR')} · {a.sala ?? 'Sala a definir'} · <strong>{a.status}</strong>
                       </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label="Remover agendamento"
-                        onClick={() => {
-                          setRemoveError(null)
-                          setPendingRemove({
-                            title: 'Remover agendamento',
-                            message: 'Remover este agendamento da cirurgia? A cirurgia não será excluída.',
-                            run: async () => {
-                              await api.agenda.remove(a.id)
-                            },
-                          })
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
+                      {isAdmin && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Remover agendamento"
+                          onClick={() => {
+                            setRemoveError(null)
+                            setPendingRemove({
+                              title: 'Remover agendamento',
+                              message: 'Remover este agendamento da cirurgia? A cirurgia não será excluída.',
+                              run: async () => {
+                                await api.agenda.remove(a.id)
+                              },
+                            })
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -721,7 +809,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               </div>
             </Section>
 
-            {role !== 'assistent' ? (
+            {isAdmin ? (
               <DangerZone
                 description="Exclui permanentemente esta solicitação de cirurgia (use para solicitações duplicadas). Se houver autorizações ou agendamentos vinculados, remova-os primeiro. Os itens de OPME vinculados também são removidos junto; os documentos/anexos não são excluídos."
                 buttonLabel="Excluir solicitação"

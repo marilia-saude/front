@@ -305,9 +305,10 @@ const adapters: Record<ModuleKey, Adapter> = {
 export function ModulePage({ moduleKey }: { moduleKey: ModuleKey }) {
   const config = modules[moduleKey]
   const adapter = adapters[moduleKey]
-  // assistent: sem criar e sem excluir (espelha o controle da API).
+  // assistent: sem criar (espelha o controle da API); exclusão só para administrador.
   const type = useAuth((state) => state.user?.type ?? 'user')
   const canWrite = type === 'admin' || type === 'user'
+  const canDelete = type === 'admin'
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -352,6 +353,7 @@ export function ModulePage({ moduleKey }: { moduleKey: ModuleKey }) {
   }
 
   async function onDelete(id: string) {
+    if (!canDelete) return
     if (!window.confirm('Excluir este registro?')) return
     setDeletingId(id)
     try {
@@ -457,7 +459,7 @@ export function ModulePage({ moduleKey }: { moduleKey: ModuleKey }) {
                         <td className="whitespace-nowrap px-4 py-3">
                           <span className="flex items-center gap-1">
                             {adapter.actions?.(item as never, () => void refetch())}
-                            {adapter.fields.length > 0 && canWrite && (
+                            {adapter.fields.length > 0 && canDelete && (
                               <Button
                                 size="sm"
                                 variant="ghost"

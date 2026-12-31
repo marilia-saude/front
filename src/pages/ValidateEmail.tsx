@@ -5,12 +5,10 @@ import { FormAlert } from '@/components/auth/form-alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
-import { useAuth } from '@/stores/auth'
 
 export function ValidateEmailPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const setSession = useAuth((state) => state.setSession)
   const [status, setStatus] = useState<'loading' | 'error'>('loading')
   const [message, setMessage] = useState('')
   const token = params.get('token') ?? ''
@@ -23,8 +21,8 @@ export function ValidateEmailPage() {
     }
     api.auth
       .verifyEmail(token)
-      .then((session) => {
-        setSession(session)
+      .then(() => {
+        // A confirmação não abre sessão: o login agora exige 2FA + dispositivo autorizado.
         navigate('/login?aviso=email-confirmado', { replace: true })
       })
       .catch((cause: unknown) => {
@@ -35,7 +33,7 @@ export function ValidateEmailPage() {
             : 'Não foi possível confirmar seu e-mail.',
         )
       })
-  }, [token, setSession, navigate])
+  }, [token, navigate])
 
   return (
     <AuthLayout title="Confirmando e-mail" description="Aguarde enquanto validamos seu cadastro.">

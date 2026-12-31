@@ -64,6 +64,7 @@ function Agendamentos() {
   const queryClient = useQueryClient()
   const type = useAuth((state) => state.user?.type ?? 'user')
   const canWrite = type === 'admin' || type === 'user'
+  const isMedico = type === 'medico'
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -73,7 +74,7 @@ function Agendamentos() {
   const [acting, setActing] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list() })
+  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list(), enabled: !isMedico })
   const cirurgias = useQuery({ queryKey: ['cirurgias', 'solicitacoes'], queryFn: () => api.cirurgias.solicitacoes() })
   const lista = useQuery({
     queryKey: ['agenda', 'lista', medicoFilter],
@@ -152,19 +153,21 @@ function Agendamentos() {
               <option value="realizado">Realizado</option>
               <option value="cancelado">Cancelado</option>
             </select>
-            <select
-              aria-label="Filtrar por médico"
-              className="h-9 rounded-lg border border-input bg-card px-3 text-sm outline-none"
-              value={medicoFilter}
-              onChange={(event) => setMedicoFilter(event.target.value)}
-            >
-              <option value="">Todos os médicos</option>
-              {(medicos.data ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome}
-                </option>
-              ))}
-            </select>
+            {!isMedico && (
+              <select
+                aria-label="Filtrar por médico"
+                className="h-9 rounded-lg border border-input bg-card px-3 text-sm outline-none"
+                value={medicoFilter}
+                onChange={(event) => setMedicoFilter(event.target.value)}
+              >
+                <option value="">Todos os médicos</option>
+                {(medicos.data ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nome}
+                  </option>
+                ))}
+              </select>
+            )}
             {filtrando ? (
               <Button
                 variant="ghost"
@@ -314,7 +317,7 @@ function Agendamentos() {
                 ) : null}
               </div>
             ) : null}
-            {canWrite ? (
+            {type === 'admin' ? (
               <DangerZone
                 description="Remove o compromisso da agenda. A cirurgia não é excluída. A exclusão é permanente."
                 buttonLabel="Excluir compromisso"
@@ -450,8 +453,9 @@ function Bloqueios() {
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [removingBusy, setRemovingBusy] = useState(false)
 
+  const isMedico = type === 'medico'
   const bloqueios = useQuery({ queryKey: ['bloqueios'], queryFn: () => api.agenda.bloqueios.list() })
-  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list() })
+  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list(), enabled: !isMedico })
 
   const todos = useMemo(
     () =>
@@ -610,7 +614,7 @@ function Bloqueios() {
                         </Badge>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
-                        {canWrite ? (
+                        {type === 'admin' ? (
                           <Button
                             size="sm"
                             variant="ghost"

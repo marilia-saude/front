@@ -287,7 +287,7 @@ export function AutorizacoesPage() {
                 </Button>
               </div>
             ) : null}
-            {canWrite ? (
+            {type === 'admin' ? (
               <DangerZone
                 description="Remove a autorização vinculada à cirurgia. A cirurgia não é excluída. A exclusão é permanente."
                 buttonLabel="Excluir autorização"

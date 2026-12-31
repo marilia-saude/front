@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { navItems } from '@/lib/navigation'
+import { navItemsFor } from '@/lib/navigation'
 import { useAuth } from '@/stores/auth'
 import { useTheme } from '@/stores/theme'
 
@@ -24,6 +24,7 @@ const ROLE_LABEL: Record<string, string> = {
   admin: 'Administrador',
   user: 'Secretariado',
   assistent: 'Assistente',
+  medico: 'Médico',
 }
 
 export function AppHeader({ userEmail, onOpenMenu }: AppHeaderProps) {
@@ -47,7 +48,7 @@ export function AppHeader({ userEmail, onOpenMenu }: AppHeaderProps) {
     }
   }
 
-  const current = navItems.find(
+  const current = navItemsFor(role).find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   )
 

@@ -245,7 +245,7 @@ export function OpmePage() {
                 {detail.status === 'solicitado' ? 'Aprovar' : 'Marcar entregue'}
               </Button>
             ) : null}
-            {canWrite ? (
+            {type === 'admin' ? (
               <DangerZone
                 description="Remove o item de OPME vinculado à cirurgia. A cirurgia não é excluída. A exclusão é permanente."
                 buttonLabel="Excluir item OPME"

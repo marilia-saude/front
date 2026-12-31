@@ -28,6 +28,11 @@ const notices = {
     tone: 'success',
     message: 'E-mail confirmado. Entre com suas credenciais.',
   },
+  'dispositivo-bloqueado': {
+    tone: 'error',
+    message:
+      'Este computador foi bloqueado ou não está mais autorizado. Entre novamente ou fale com o administrador.',
+  },
 } as const
 
 function safeRedirect(path: string | null): string {

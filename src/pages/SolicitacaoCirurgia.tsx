@@ -83,6 +83,11 @@ type FormState = {
   alergicoLatex: boolean | null
   necessidadesEspeciais: boolean | null
   indicacaoClinica: string
+  dataEntrada: string
+  vencimentoHospital: string
+  vencimentoConvenio: string
+  liminar: boolean
+  parcial: boolean
 }
 
 type ProcRow = { key: string; nome: string; particular: boolean; lateralidade: Lateralidade; quantidade: number }
@@ -146,6 +151,11 @@ const EMPTY_FORM: FormState = {
   alergicoLatex: null,
   necessidadesEspeciais: null,
   indicacaoClinica: '',
+  dataEntrada: '',
+  vencimentoHospital: '',
+  vencimentoConvenio: '',
+  liminar: false,
+  parcial: false,
 }
 
 const SELECT_CLASS = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring'
@@ -158,9 +168,17 @@ export function SolicitacaoCirurgiaPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const role = useAuth((state) => state.user?.type ?? 'user')
-  const podeExcluirAnexo = role !== 'assistent'
+  const user = useAuth((state) => state.user)
+  const isMedico = role === 'medico'
+  const myMedicoId = user?.medicoId ?? ''
+  const podeExcluirAnexo = role === 'admin'
+  const medicoIdEfetivo = isMedico ? myMedicoId : undefined
 
-  const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [form, setForm] = useState<FormState>(() => ({
+    ...EMPTY_FORM,
+    medicoId: isMedico ? (user?.medicoId ?? '') : '',
+    medicoNome: isMedico ? (user?.name ?? '') : '',
+  }))
   const [procedimentos, setProcedimentos] = useState<ProcRow[]>([
     { key: uid(), nome: '', particular: false, lateralidade: '', quantidade: 1 },
   ])
@@ -176,7 +194,7 @@ export function SolicitacaoCirurgiaPage() {
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
   const sugestoes = useQuery({ queryKey: ['cirurgias', 'sugestoes'], queryFn: () => api.cirurgias.sugestoes() })
-  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list() })
+  const medicos = useQuery({ queryKey: ['medicos', 'todos'], queryFn: () => api.medicos.list(), enabled: !isMedico })
   const pacientes = useQuery({ queryKey: ['pacientes', 'todos'], queryFn: () => api.pacientes.list() })
   const cirurgiaQuery = useQuery({
     queryKey: ['cirurgias', 'editar', cirurgiaId],
@@ -197,14 +215,14 @@ export function SolicitacaoCirurgiaPage() {
   // Carrega o formulário em modo de edição (cirurgia + paciente + OPME).
   useEffect(() => {
     const c = cirurgiaQuery.data
-    if (!c || populated || !pacientes.data || !medicos.data) return
+    if (!c || populated || !pacientes.data || (!isMedico && !medicos.data)) return
     const p = pacientes.data.find((item) => item.id === c.pacienteId)
-    const medico = medicos.data.find((item) => item.id === c.medicoId)
+    const medico = (medicos.data ?? []).find((item) => item.id === c.medicoId)
     setForm({
       ...EMPTY_FORM,
       hospital: c.hospital ?? '',
-      medicoId: c.medicoId,
-      medicoNome: medico?.nome ?? '',
+      medicoId: isMedico ? myMedicoId : c.medicoId,
+      medicoNome: isMedico ? (user?.name ?? '') : (medico?.nome ?? ''),
       pacienteModo: 'existente',
       pacienteId: c.pacienteId,
       pacienteBusca: p?.nome ?? '',
@@ -241,6 +259,11 @@ export function SolicitacaoCirurgiaPage() {
       alergicoLatex: typeof c.alergicoLatex === 'boolean' ? c.alergicoLatex : null,
       necessidadesEspeciais: typeof c.necessidadesEspeciais === 'boolean' ? c.necessidadesEspeciais : null,
       indicacaoClinica: c.indicacaoClinica ?? '',
+      dataEntrada: c.dataEntrada ? c.dataEntrada.slice(0, 10) : '',
+      vencimentoHospital: c.vencimentoHospital ? c.vencimentoHospital.slice(0, 10) : '',
+      vencimentoConvenio: c.vencimentoConvenio ? c.vencimentoConvenio.slice(0, 10) : '',
+      liminar: Boolean(c.liminar),
+      parcial: Boolean(c.parcial),
     })
     const procedimentoBase = c.procedimento && c.procedimento !== 'Rascunho' ? c.procedimento : ''
     setProcedimentos(
@@ -272,7 +295,7 @@ export function SolicitacaoCirurgiaPage() {
       })),
     )
     setPopulated(true)
-  }, [cirurgiaQuery.data, pacientes.data, medicos.data, populated, opmeQuery.data])
+  }, [cirurgiaQuery.data, pacientes.data, medicos.data, populated, opmeQuery.data, isMedico, myMedicoId, user?.name])
 
   useEffect(() => {
     const lista = opmeQuery.data
@@ -326,7 +349,7 @@ export function SolicitacaoCirurgiaPage() {
 
   const carregandoEdicao = editing && (!populated || cirurgiaQuery.isLoading || opmeQuery.isLoading)
   const erroCarregamentoEdicao =
-    editing && (cirurgiaQuery.isError || opmeQuery.isError || pacientes.isError || medicos.isError)
+    editing && (cirurgiaQuery.isError || opmeQuery.isError || pacientes.isError || (!isMedico && medicos.isError))
 
   function updateForm(patch: Partial<FormState>) {
     setForm((prev) => ({ ...prev, ...patch }))
@@ -423,7 +446,6 @@ export function SolicitacaoCirurgiaPage() {
   }
 
   function validarRascunho(): string | null {
-    if (!form.medicoId) return 'Selecione o médico para salvar o rascunho.'
     if (form.pacienteModo === 'novo' && !form.nome.trim()) {
       return 'Informe o nome do paciente para salvar o rascunho.'
     }
@@ -433,8 +455,9 @@ export function SolicitacaoCirurgiaPage() {
     return null
   }
 
+  // Obrigatórios do envio (formulário reduzido): Hospital, Nome completo, Sexo,
+  // Dt. nascimento, Convênio e Celular (ou telefone). O restante é opcional.
   function validarEnvio(): string | null {
-    if (!form.medicoId) return 'Selecione o médico na seção Agenda.'
     if (form.pacienteModo === 'existente' && !form.pacienteId) {
       return 'Selecione o paciente na lista de sugestões.'
     }
@@ -444,21 +467,6 @@ export function SolicitacaoCirurgiaPage() {
     if (!form.dataNascimento) return 'Informe a data de nascimento do paciente.'
     if (!form.convenio.trim()) return 'Informe o convênio.'
     if (!form.celular.trim() && !form.telefone.trim()) return 'Informe o celular (ou telefone) do paciente.'
-    if (form.possuiOpme === null) return 'Informe se possui OPME.'
-    if (form.alergicoLatex === null) return 'Informe se o paciente é alérgico a látex.'
-    if (form.necessidadesEspeciais === null) return 'Informe se o paciente tem necessidades especiais.'
-    if (!form.dataPrevista) return 'Informe a data prevista.'
-    if (!form.horaPrevista.trim()) return 'Informe a hora prevista.'
-    if (!form.duracao.trim()) return 'Informe a duração.'
-    if (!form.tecnica.trim()) return 'Informe a técnica.'
-    if (!form.regime.trim()) return 'Informe o regime de internação.'
-    if (!form.diarias.trim()) return 'Informe as diárias.'
-    if (!form.procedencia.trim()) return 'Informe a procedência.'
-    if (!form.acomodacao.trim()) return 'Informe a acomodação.'
-    const procs = procedimentos.filter((p) => p.nome.trim().length >= 2)
-    if (procs.length === 0) return 'Inclua ao menos um procedimento.'
-    if (procs.some((p) => !p.lateralidade)) return 'Informe a lateralidade de cada procedimento.'
-    if (!form.indicacaoClinica.trim()) return 'Informe a indicação clínica.'
     return null
   }
 
@@ -534,10 +542,20 @@ export function SolicitacaoCirurgiaPage() {
           quantidade: p.quantidade,
         }))
 
+      const original = cirurgiaQuery.data
+      const origHosp = original?.vencimentoHospital ?? ''
+      const origConv = original?.vencimentoConvenio ?? ''
       const payload = {
         pacienteId,
-        medicoId: form.medicoId,
+        medicoId: medicoIdEfetivo ?? form.medicoId,
         hospital: form.hospital.trim() || null,
+        dataEntrada: form.dataEntrada || null,
+        // Vencimentos só são enviados quando alterados manualmente; assim a API
+        // recalcula (+7/+21 dias úteis) quando a data de envio muda.
+        vencimentoHospital: form.vencimentoHospital !== origHosp ? form.vencimentoHospital || null : undefined,
+        vencimentoConvenio: form.vencimentoConvenio !== origConv ? form.vencimentoConvenio || null : undefined,
+        liminar: form.liminar,
+        parcial: form.parcial,
         dataPrevista: form.dataPrevista || null,
         tipo: form.carater,
         temOpme: form.possuiOpme === true,
@@ -607,7 +625,7 @@ export function SolicitacaoCirurgiaPage() {
             contentType: anexo.file.type || 'application/octet-stream',
             base64,
             tipo: anexo.categoria,
-            medicoId: form.medicoId,
+            medicoId: medicoIdEfetivo ?? form.medicoId,
             pacienteId: pacienteId as string,
             cirurgiaId: cirurgia.id,
             hospital: form.hospital.trim() || undefined,
@@ -965,19 +983,28 @@ export function SolicitacaoCirurgiaPage() {
         {/* 5. Agenda */}
         <Section icon={<CalendarDays className="size-4" />} title="Agenda">
           <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
-            <Field label="Médico" required>
-              <SuggestInput
-                id="sc-medico"
-                value={form.medicoNome}
-                onValueChange={setMedicoTexto}
-                onSelect={(option) => updateForm({ medicoId: option.value, medicoNome: option.label })}
-                suggestions={medicoOptions}
-                highlightLastUsed={false}
-                placeholder="Digite ou selecione o médico"
-                ariaLabel="Médico"
-              />
+            <Field label="Médico">
+              {isMedico ? (
+                <Input
+                  id="sc-medico"
+                  value={form.medicoNome || user?.name || 'Médico vinculado'}
+                  disabled
+                  className="h-10 bg-card"
+                />
+              ) : (
+                <SuggestInput
+                  id="sc-medico"
+                  value={form.medicoNome}
+                  onValueChange={setMedicoTexto}
+                  onSelect={(option) => updateForm({ medicoId: option.value, medicoNome: option.label })}
+                  suggestions={medicoOptions}
+                  highlightLastUsed={false}
+                  placeholder="Digite ou selecione o médico"
+                  ariaLabel="Médico"
+                />
+              )}
             </Field>
-            <Field label="Data prevista" required>
+            <Field label="Data prevista">
               <Input
                 id="sc-data"
                 type="date"
@@ -986,7 +1013,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Hora prevista" required>
+            <Field label="Hora prevista">
               <Input
                 id="sc-hora"
                 type="time"
@@ -995,7 +1022,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Duração" required>
+            <Field label="Duração">
               <Input
                 id="sc-duracao"
                 value={form.duracao}
@@ -1004,7 +1031,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Caráter" required>
+            <Field label="Caráter">
               <select
                 id="sc-carater"
                 value={form.carater}
@@ -1023,7 +1050,7 @@ export function SolicitacaoCirurgiaPage() {
                 placeholder="Ex.: Bloco 1"
               />
             </Field>
-            <Field label="Possui OPME?" required>
+            <Field label="Possui OPME?">
               <select
                 id="sc-opme"
                 value={form.possuiOpme === null ? '' : form.possuiOpme ? 'sim' : 'nao'}
@@ -1035,7 +1062,7 @@ export function SolicitacaoCirurgiaPage() {
                 <option value="sim">Sim</option>
               </select>
             </Field>
-            <Field label="Técnica" required>
+            <Field label="Técnica">
               <SuggestInput
                 id="sc-tecnica"
                 value={form.tecnica}
@@ -1066,6 +1093,55 @@ export function SolicitacaoCirurgiaPage() {
                 ))}
               </select>
             </Field>
+            <Field label="Data de envio">
+              <Input
+                id="sc-data-entrada"
+                type="date"
+                value={form.dataEntrada}
+                onChange={(event) => updateForm({ dataEntrada: event.target.value })}
+                className="h-10 bg-card"
+              />
+            </Field>
+            <Field label="Venc. hospital">
+              <Input
+                id="sc-venc-hospital"
+                type="date"
+                value={form.vencimentoHospital}
+                onChange={(event) => updateForm({ vencimentoHospital: event.target.value })}
+                className="h-10 bg-card"
+              />
+            </Field>
+            <Field label="Venc. convênio">
+              <Input
+                id="sc-venc-convenio"
+                type="date"
+                value={form.vencimentoConvenio}
+                onChange={(event) => updateForm({ vencimentoConvenio: event.target.value })}
+                className="h-10 bg-card"
+              />
+            </Field>
+            <Field label="Liminar">
+              <select
+                id="sc-liminar"
+                value={form.liminar ? 'sim' : 'nao'}
+                onChange={(event) => updateForm({ liminar: event.target.value === 'sim' })}
+                className={SELECT_CLASS}
+              >
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+              </select>
+            </Field>
+            <Field label="Parcial">
+              <select
+                id="sc-parcial"
+                value={form.parcial ? 'sim' : 'nao'}
+                onChange={(event) => updateForm({ parcial: event.target.value === 'sim' })}
+                className={SELECT_CLASS}
+              >
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+              </select>
+            </Field>
             <Field label="Observações do médico" className="md:col-span-3 xl:col-span-4">
               <textarea
                 id="sc-obs-medico"
@@ -1082,7 +1158,7 @@ export function SolicitacaoCirurgiaPage() {
         {/* 6. Internação */}
         <Section icon={<ClipboardCheck className="size-4" />} title="Internação">
           <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
-            <Field label="Regime" required>
+            <Field label="Regime">
               <Input
                 id="sc-regime"
                 value={form.regime}
@@ -1091,7 +1167,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Diárias" required>
+            <Field label="Diárias">
               <Input
                 id="sc-diarias"
                 value={form.diarias}
@@ -1100,7 +1176,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Procedência" required>
+            <Field label="Procedência">
               <Input
                 id="sc-procedencia"
                 value={form.procedencia}
@@ -1118,7 +1194,7 @@ export function SolicitacaoCirurgiaPage() {
                 className="h-10 bg-card"
               />
             </Field>
-            <Field label="Acomodação" required>
+            <Field label="Acomodação">
               <Input
                 id="sc-acomodacao"
                 value={form.acomodacao}
@@ -1151,7 +1227,7 @@ export function SolicitacaoCirurgiaPage() {
         {/* 7. Ficha clínica */}
         <Section icon={<Stethoscope className="size-4" />} title="Ficha clínica">
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Alérgico a látex?" required>
+            <Field label="Alérgico a látex?">
               <select
                 value={form.alergicoLatex === null ? '' : form.alergicoLatex ? 'sim' : 'nao'}
                 id="sc-latex"
@@ -1167,7 +1243,7 @@ export function SolicitacaoCirurgiaPage() {
                 <option value="sim">Sim</option>
               </select>
             </Field>
-            <Field label="Necessidades especiais?" required>
+            <Field label="Necessidades especiais?">
               <select
                 value={form.necessidadesEspeciais === null ? '' : form.necessidadesEspeciais ? 'sim' : 'nao'}
                 id="sc-necessidades"
@@ -1191,7 +1267,7 @@ export function SolicitacaoCirurgiaPage() {
           <div className="flex flex-col gap-3">
             {procedimentos.map((row) => (
               <div key={row.key} className="grid gap-3 rounded-lg border bg-background p-3 md:grid-cols-12 md:items-end">
-                <Field label="Procedimento" required className="md:col-span-5">
+                <Field label="Procedimento" className="md:col-span-5">
                   <SuggestInput
                     value={row.nome}
                     onValueChange={(value) =>
@@ -1201,7 +1277,7 @@ export function SolicitacaoCirurgiaPage() {
                     placeholder="Digite ou selecione o procedimento"
                   />
                 </Field>
-                <Field label="Lateralidade" required className="md:col-span-2">
+                <Field label="Lateralidade" className="md:col-span-2">
                   <select
                     value={row.lateralidade}
                     onChange={(event) =>
@@ -1292,7 +1368,7 @@ export function SolicitacaoCirurgiaPage() {
             {form.possuiOpme === true &&
               opmeRows.map((row) => (
                 <div key={row.key} className="grid gap-3 rounded-lg border bg-background p-3 md:grid-cols-12 md:items-end">
-                  <Field label="OPME (material)" required className="md:col-span-3">
+                  <Field label="OPME (material)" className="md:col-span-3">
                     <SuggestInput
                       value={row.item}
                       onValueChange={(value) =>
@@ -1376,7 +1452,7 @@ export function SolicitacaoCirurgiaPage() {
 
         {/* 10. Indicação clínica */}
         <Section icon={<FileText className="size-4" />} title="Indicação clínica">
-          <Field label="Descrição" required>
+          <Field label="Descrição">
             <textarea
               id="sc-indicacao"
               value={form.indicacaoClinica}
