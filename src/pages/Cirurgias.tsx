@@ -53,11 +53,11 @@ const EMPTY_FILTERS: Filters = {
   parcial: false,
 }
 
-const INDICADORES_FILTRO: Array<{ key: FiltroIndicador; label: string; activeClass: string }> = [
-  { key: 'atrasoHospital', label: 'Atraso no hospital', activeClass: 'border-red-400 bg-red-500/10 text-red-700' },
-  { key: 'atrasoConvenio', label: 'Atraso no convênio', activeClass: 'border-amber-400 bg-amber-500/10 text-amber-700' },
-  { key: 'liminar', label: 'Liminar', activeClass: 'border-violet-400 bg-violet-500/10 text-violet-700' },
-  { key: 'parcial', label: 'Parcial', activeClass: 'border-indigo-400 bg-indigo-500/10 text-indigo-700' },
+const INDICADORES_FILTRO: Array<{ key: FiltroIndicador; label: string; side: string }> = [
+  { key: 'atrasoHospital', label: 'Atraso no hospital', side: '#EF4444' },
+  { key: 'atrasoConvenio', label: 'Atraso no convênio', side: '#F59E0B' },
+  { key: 'liminar', label: 'Liminar', side: '#7C3AED' },
+  { key: 'parcial', label: 'Parcial', side: '#6366F1' },
 ]
 
 function filtersFromParam(filtro: string | null): Filters {
@@ -244,24 +244,28 @@ export function CirurgiasPage() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {INDICADORES_FILTRO.map(({ key, label, activeClass }) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {INDICADORES_FILTRO.map(({ key, label, side }) => (
             <button
               key={key}
               type="button"
               onClick={() => toggleIndicador(key)}
               aria-pressed={applied[key]}
+              style={{ borderLeftColor: side }}
               className={cn(
-                'inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition',
-                applied[key]
-                  ? activeClass
-                  : 'border-input bg-card text-muted-foreground hover:text-foreground',
+                'rounded-xl border border-l-4 bg-card p-4 text-left shadow-sm transition hover:shadow',
+                applied[key] && 'ring-2 ring-primary',
               )}
             >
-              {label}
-              <span className="rounded-full bg-background/70 px-1.5 py-0.5 text-[11px] font-semibold">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {label}
+              </p>
+              <p className="mt-1 font-heading text-2xl font-semibold text-primary">
                 {resumo.isError ? '—' : (resumo.data?.[key] ?? 0)}
-              </span>
+              </p>
+              {applied[key] ? (
+                <p className="mt-1 text-[11px] font-medium text-primary">Filtro ativo</p>
+              ) : null}
             </button>
           ))}
         </div>

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { CalendarDays, FileDown, FileText, History, Loader2, Package, Pencil, Trash2, Wallet } from 'lucide-react'
+import { AlertCircle, CalendarDays, CheckCircle2, Clock, FileDown, FileText, History, Loader2, Package, Pencil, Trash2, Wallet } from 'lucide-react'
 import { useAuth } from '@/stores/auth'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/alert-dialog'
 import { DangerZone } from '@/components/modules/record-dialog'
 import { abrirArquivoSalvo, api } from '@/lib/api'
+import { fileToBase64, formatBytes, validarAnexo } from '@/lib/anexos'
 import { printHtml } from '@/lib/print'
 import { buildRelatorioCirurgiasHtml } from '@/lib/reports'
 import { SOLICITACAO_STATUS, type SolicitacaoStatus } from '@/lib/types'
@@ -59,8 +60,15 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   const canExportPdf = role === 'admin' || role === 'user'
   const [acting, setActing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [docFile, setDocFile] = useState<File | null>(null)
-  const [docSending, setDocSending] = useState(false)
+  const [docQueue, setDocQueue] = useState<
+    Array<{ key: string; name: string; size: number; status: 'pending' | 'uploading' | 'done' | 'error'; message?: string }>
+  >([])
+  const [docsUploading, setDocsUploading] = useState(false)
+  type UploadTarget = { cirurgiaId: string; pacienteId: string; medicoId: string; hospital: string | undefined }
+  const uploadQueueRef = useRef<Array<{ key: string; file: File; target: UploadTarget }>>([])
+  const currentUploadRef = useRef<string | null>(null)
+  const uploadRunningRef = useRef(false)
+  const mountedRef = useRef(true)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(null)
   const [removeBusy, setRemoveBusy] = useState(false)
@@ -98,7 +106,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     queryFn: () =>
       api.arquivos.list({
         cirurgiaId: cirurgiaId ?? undefined,
-        limit: 100,
+        limit: 5000,
       }),
     enabled: Boolean(item) && Boolean(cirurgiaId),
   })
@@ -109,6 +117,20 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
   })
   const [novaEvolucao, setNovaEvolucao] = useState('')
   const [savingEvolucao, setSavingEvolucao] = useState(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    // Troca de cirurgia: descarta itens ainda não iniciados (o que já está em voo
+    // termina no alvo capturado nele) e limpa a fila visual.
+    uploadQueueRef.current = uploadQueueRef.current.filter((e) => e.key === currentUploadRef.current)
+    setDocQueue([])
+  }, [cirurgiaId])
 
   const lancamentos = isAdmin ? (financeiro.data ?? []).filter((l) => l.cirurgiaId === cirurgiaId) : []
 
@@ -146,6 +168,14 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     if (!cirurgiaId) return
     return runAction(async () => {
       await api.cirurgias.setCobranca(cirurgiaId, cobranca)
+      await refresh()
+    })
+  }
+
+  function alternarFlag(campo: 'liminar' | 'parcial', valor: boolean) {
+    if (!cirurgiaId) return
+    return runAction(async () => {
+      await api.cirurgias.update(cirurgiaId, { [campo]: valor })
       await refresh()
     })
   }
@@ -189,7 +219,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
 
   async function salvarDados(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!cirurgiaId || !item) return
+    if (!cirurgiaId || !item || isMedico) return
     const form = new FormData(event.currentTarget)
     const nextEntrada = String(form.get('dataEntrada') ?? '')
     const nextHosp = String(form.get('vencimentoHospital') ?? '')
@@ -234,34 +264,97 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
     }
   }
 
-  async function uploadDoc() {
-    if (!item || !docFile) return
+  function enqueueDocs(files: FileList | null) {
+    if (!item || !files || files.length === 0) return
     setError(null)
-    setDocSending(true)
+    const arr = Array.from(files)
+    const base = `doc-${Date.now()}`
+    const entries = arr.map((file, index) => ({
+      key: `${base}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+      file,
+    }))
+    const target: UploadTarget = {
+      cirurgiaId: item.id,
+      pacienteId: item.pacienteId,
+      medicoId: item.medicoId ?? '',
+      hospital: item.hospital ?? undefined,
+    }
+    const uiItems = entries.map(({ key, file }) => {
+      const problema = validarAnexo(file)
+      return {
+        key,
+        name: file.name,
+        size: file.size,
+        status: (problema ? 'error' : 'pending') as 'pending' | 'error',
+        ...(problema ? { message: problema } : {}),
+      }
+    })
+    setDocQueue((prev) => [
+      ...prev.filter((x) => x.status === 'error' || x.status === 'pending' || x.status === 'uploading'),
+      ...uiItems,
+    ])
+    for (const entry of entries) {
+      if (!validarAnexo(entry.file)) uploadQueueRef.current.push({ ...entry, target })
+    }
+    void runDocQueue()
+  }
+
+  async function runDocQueue() {
+    if (uploadRunningRef.current) return
+    uploadRunningRef.current = true
+    setDocsUploading(true)
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result).split(',')[1])
-        reader.onerror = reject
-        reader.readAsDataURL(docFile)
-      })
-      await api.arquivos.upload({
-        nomeOriginal: docFile.name,
-        contentType: docFile.type || 'application/octet-stream',
-        base64,
-        tipo: 'OUTROS DOCUMENTOS',
-        medicoId: item.medicoId,
-        pacienteId: item.pacienteId,
-        cirurgiaId: item.id,
-        hospital: item.hospital ?? undefined,
-        data: new Date().toISOString().slice(0, 10),
-      })
-      setDocFile(null)
-      await refresh()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível anexar o documento.')
+      while (uploadQueueRef.current.length > 0) {
+        const next = uploadQueueRef.current.shift()
+        if (!next) break
+        currentUploadRef.current = next.key
+        if (mountedRef.current) {
+          setDocQueue((prev) => prev.map((x) => (x.key === next.key ? { ...x, status: 'uploading' } : x)))
+        }
+        try {
+          const base64 = await fileToBase64(next.file)
+          // Cada item carrega o próprio alvo (cirurgia/paciente/médico capturados no enfileiramento),
+          // evitando que uma troca de cirurgia desvie o arquivo para outra solicitação.
+          await api.arquivos.upload({
+            nomeOriginal: next.file.name,
+            contentType: next.file.type || 'application/octet-stream',
+            base64,
+            tipo: 'OUTROS DOCUMENTOS',
+            medicoId: next.target.medicoId,
+            pacienteId: next.target.pacienteId,
+            cirurgiaId: next.target.cirurgiaId,
+            hospital: next.target.hospital,
+            data: new Date().toISOString().slice(0, 10),
+          })
+          if (mountedRef.current) {
+            setDocQueue((prev) => prev.map((x) => (x.key === next.key ? { ...x, status: 'done' } : x)))
+          }
+          await refresh()
+        } catch (cause) {
+          if (mountedRef.current) {
+            setDocQueue((prev) =>
+              prev.map((x) =>
+                x.key === next.key
+                  ? {
+                      ...x,
+                      status: 'error',
+                      message: cause instanceof Error ? cause.message : 'Falha ao enviar o arquivo.',
+                    }
+                  : x,
+              ),
+            )
+          }
+        } finally {
+          currentUploadRef.current = null
+        }
+      }
     } finally {
-      setDocSending(false)
+      uploadRunningRef.current = false
+      if (mountedRef.current) {
+        setDocsUploading(false)
+        // Sucessos saem da fila; somente erros (e itens ainda por processar) permanecem visíveis.
+        setDocQueue((prev) => prev.filter((x) => x.status !== 'done'))
+      }
     }
   }
 
@@ -288,6 +381,9 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
           if (!open) {
             setError(null)
             setPendingRemove(null)
+            // Descarta itens ainda não iniciados; o que já está em voo termina no alvo dele.
+            uploadQueueRef.current = uploadQueueRef.current.filter((e) => e.key === currentUploadRef.current)
+            setDocQueue([])
             onClose()
           }
         }}
@@ -360,6 +456,48 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                     Não
                   </Button>
                 </div>}
+                {!isMedico && (
+                  <>
+                    <span className="text-xs text-muted-foreground">Liminar:</span>
+                    <div className="flex rounded-lg border bg-card p-0.5">
+                      <Button
+                        size="sm"
+                        variant={item.liminar ? 'secondary' : 'ghost'}
+                        disabled={acting}
+                        onClick={() => void alternarFlag('liminar', true)}
+                      >
+                        Sim
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={!item.liminar ? 'secondary' : 'ghost'}
+                        disabled={acting}
+                        onClick={() => void alternarFlag('liminar', false)}
+                      >
+                        Não
+                      </Button>
+                    </div>
+                    <span className="text-xs text-muted-foreground">Parcial:</span>
+                    <div className="flex rounded-lg border bg-card p-0.5">
+                      <Button
+                        size="sm"
+                        variant={item.parcial ? 'secondary' : 'ghost'}
+                        disabled={acting}
+                        onClick={() => void alternarFlag('parcial', true)}
+                      >
+                        Sim
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={!item.parcial ? 'secondary' : 'ghost'}
+                        disabled={acting}
+                        onClick={() => void alternarFlag('parcial', false)}
+                      >
+                        Não
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -426,6 +564,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
               )}
             </Section>
 
+            {!isMedico && (
             <Section icon={<FileText className="size-4" />} title="Dados da solicitação">
               <form
                 key={`${item.id}-${item.dataEntrada ?? ''}-${item.vencimentoHospital ?? ''}-${item.vencimentoConvenio ?? ''}`}
@@ -495,6 +634,7 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
                 </div>
               </form>
             </Section>
+            )}
 
             <Section icon={<FileText className="size-4" />} title="Dados do formulário">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-3">
@@ -779,39 +919,130 @@ export function CirurgiaDrawer({ cirurgiaId, onClose, onChanged }: DrawerProps) 
             ) : null}
 
             <Section icon={<FileText className="size-4" />} title="Documentos">
-              {(docs.data ?? []).length === 0 ? (
+              {(docs.data ?? []).length === 0 && docQueue.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhum documento anexado.</p>
               ) : (
                 <ul className="flex flex-col gap-2">
                   {(docs.data ?? []).map((d) => (
                     <li key={d.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm">
-                      <span className="truncate" title={d.nomeOriginal}>
+                      <span className="min-w-0 truncate" title={d.nomeOriginal}>
                         {d.nomeOriginal}
                         <span className="ml-1 text-xs text-muted-foreground">
                           · {d.tipo} · {new Date(d.data).toLocaleDateString('pt-BR')}
                         </span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError(null)
-                          void abrirArquivoSalvo(d.id).catch((cause: unknown) =>
-                            setError(cause instanceof Error ? cause.message : 'Não foi possível abrir o arquivo.'),
-                          )
-                        }}
-                        className="font-medium text-success hover:underline"
-                      >
-                        Abrir
-                      </button>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setError(null)
+                            void abrirArquivoSalvo(d.id).catch((cause: unknown) =>
+                              setError(cause instanceof Error ? cause.message : 'Não foi possível abrir o arquivo.'),
+                            )
+                          }}
+                          className="rounded px-1.5 py-0.5 font-medium text-success hover:bg-success/10"
+                        >
+                          Abrir
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            aria-label={`Excluir documento ${d.nomeOriginal}`}
+                            className="rounded p-1 text-destructive hover:bg-destructive/10"
+                            onClick={() => {
+                              setRemoveError(null)
+                              setPendingRemove({
+                                title: 'Excluir documento',
+                                message: `Excluir o documento "${d.nomeOriginal}"? Esta ação é permanente.`,
+                                run: async () => {
+                                  await api.arquivos.remove(d.id)
+                                },
+                              })
+                            }}
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="mt-2 flex items-center gap-2">
-                <Input type="file" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} className="h-10 bg-card" />
-                <Button disabled={!docFile || docSending} onClick={() => void uploadDoc()}>
-                  {docSending ? <Loader2 className="animate-spin" aria-hidden="true" /> : 'Anexar'}
-                </Button>
+              <div className="mt-2 flex flex-col gap-2">
+                <Input
+                  type="file"
+                  multiple
+                  aria-label="Selecionar arquivos para anexar"
+                  onChange={(e) => {
+                    enqueueDocs(e.target.files)
+                    e.target.value = ''
+                  }}
+                  className="h-10 bg-card"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Selecione um ou vários arquivos (PDF, imagens, documentos…). Sem limite de quantidade; os arquivos
+                  são enviados em fila e você acompanha o progresso abaixo.
+                </p>
+                {docQueue.length > 0 && (
+                  <ul className="flex flex-col gap-1.5">
+                    {docQueue.map((u) => (
+                      <li
+                        key={u.key}
+                        className="flex items-start justify-between gap-2 rounded border bg-card px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {u.status === 'pending' && (
+                            <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          )}
+                          {u.status === 'uploading' && (
+                            <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                          )}
+                          {u.status === 'done' && (
+                            <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                          )}
+                          {u.status === 'error' && (
+                            <AlertCircle className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                          )}
+                          <span className="truncate" title={u.name}>
+                            {u.name} <span className="text-muted-foreground">· {formatBytes(u.size)}</span>
+                          </span>
+                        </span>
+                        <span
+                          className={
+                            u.status === 'error'
+                              ? 'shrink-0 text-right font-medium text-destructive'
+                              : u.status === 'done'
+                                ? 'shrink-0 font-medium text-success'
+                                : 'shrink-0 text-muted-foreground'
+                          }
+                        >
+                          {u.status === 'pending'
+                            ? 'Na fila…'
+                            : u.status === 'uploading'
+                              ? 'Enviando…'
+                              : u.status === 'done'
+                                ? 'Enviado'
+                                : (u.message ?? 'Erro ao enviar')}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {docsUploading && (
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    Enviando arquivos…
+                  </p>
+                )}
+                {docQueue.some((x) => x.status === 'error' && x.key.startsWith('doc-')) && (
+                  <button
+                    type="button"
+                    className="self-start text-xs text-muted-foreground hover:underline"
+                    onClick={() => setDocQueue((prev) => prev.filter((x) => x.status !== 'error'))}
+                  >
+                    Limpar avisos de erro
+                  </button>
+                )}
               </div>
             </Section>
 
