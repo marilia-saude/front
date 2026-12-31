@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SuggestInput, type SuggestOption } from '@/components/ui/suggest-input'
 import { abrirArquivoSalvo, api } from '@/lib/api'
+import { fileToBase64, formatBytes, validarAnexo } from '@/lib/anexos'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/stores/auth'
 import { SOLICITACAO_STATUS, type PacienteSexo, type SolicitacaoStatus } from '@/lib/types'
@@ -187,6 +188,7 @@ export function SolicitacaoCirurgiaPage() {
   const [sangue, setSangue] = useState<SangueRow[]>([])
   const [caixas, setCaixas] = useState<CaixaRow[]>([])
   const [anexosPendentes, setAnexosPendentes] = useState<AnexoPendente[]>([])
+  const [uploadingAnexoKey, setUploadingAnexoKey] = useState<string | null>(null)
   const [saving, setSaving] = useState<'rascunho' | 'enviar' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [populated, setPopulated] = useState(false)
@@ -208,7 +210,7 @@ export function SolicitacaoCirurgiaPage() {
   })
   const anexosQuery = useQuery({
     queryKey: ['arquivos', 'cirurgia', cirurgiaId],
-    queryFn: () => api.arquivos.list({ cirurgiaId: cirurgiaId ?? '', limit: 100 }),
+    queryFn: () => api.arquivos.list({ cirurgiaId: cirurgiaId ?? '', limit: 5000 }),
     enabled: editing,
   })
 
@@ -430,8 +432,16 @@ export function SolicitacaoCirurgiaPage() {
 
   function addAnexos(categoria: CategoriaAnexo, files: FileList | null) {
     if (!files || files.length === 0) return
-    const novos: AnexoPendente[] = Array.from(files).map((file) => ({ key: uid(), categoria, file }))
-    setAnexosPendentes((prev) => [...prev, ...novos])
+    const novos: AnexoPendente[] = []
+    const problemas: string[] = []
+    for (const file of Array.from(files)) {
+      const problema = validarAnexo(file)
+      if (problema) problemas.push(`${file.name}: ${problema}`)
+      else novos.push({ key: uid(), categoria, file })
+    }
+    if (novos.length > 0) setAnexosPendentes((prev) => [...prev, ...novos])
+    if (problemas.length > 0) setError(`Alguns arquivos não foram adicionados: ${problemas.join('; ')}`)
+    else setError(null)
   }
 
   async function removerAnexoSalvo(id: string) {
@@ -549,13 +559,19 @@ export function SolicitacaoCirurgiaPage() {
         pacienteId,
         medicoId: medicoIdEfetivo ?? form.medicoId,
         hospital: form.hospital.trim() || null,
-        dataEntrada: form.dataEntrada || null,
-        // Vencimentos só são enviados quando alterados manualmente; assim a API
-        // recalcula (+7/+21 dias úteis) quando a data de envio muda.
-        vencimentoHospital: form.vencimentoHospital !== origHosp ? form.vencimentoHospital || null : undefined,
-        vencimentoConvenio: form.vencimentoConvenio !== origConv ? form.vencimentoConvenio || null : undefined,
-        liminar: form.liminar,
-        parcial: form.parcial,
+        // Campos administrativos (datas/vencimentos/liminar/parcial) não são
+        // enviados pelo médico: a API os mantém e somente admin/secretariado/assistente editam.
+        ...(isMedico
+          ? {}
+          : {
+              dataEntrada: form.dataEntrada || null,
+              // Vencimentos só são enviados quando alterados manualmente; assim a API
+              // recalcula (+7/+21 dias úteis) quando a data de envio muda.
+              vencimentoHospital: form.vencimentoHospital !== origHosp ? form.vencimentoHospital || null : undefined,
+              vencimentoConvenio: form.vencimentoConvenio !== origConv ? form.vencimentoConvenio || null : undefined,
+              liminar: form.liminar,
+              parcial: form.parcial,
+            }),
         dataPrevista: form.dataPrevista || null,
         tipo: form.carater,
         temOpme: form.possuiOpme === true,
@@ -617,7 +633,15 @@ export function SolicitacaoCirurgiaPage() {
 
       const falhas: string[] = []
       let restantes = [...anexosPendentes]
+      // Fila sequencial: um arquivo por vez; falha em um não impede os demais.
       for (const anexo of anexosPendentes) {
+        const problema = validarAnexo(anexo.file)
+        if (problema) {
+          falhas.push(`${anexo.file.name}: ${problema}`)
+          restantes = restantes.filter((item) => item.key !== anexo.key)
+          continue
+        }
+        setUploadingAnexoKey(anexo.key)
         try {
           const base64 = await fileToBase64(anexo.file)
           await api.arquivos.upload({
@@ -632,8 +656,11 @@ export function SolicitacaoCirurgiaPage() {
             data: new Date().toISOString().slice(0, 10),
           })
           restantes = restantes.filter((item) => item.key !== anexo.key)
+          setAnexosPendentes(restantes)
         } catch (cause) {
           falhas.push(`${anexo.file.name}: ${cause instanceof Error ? cause.message : 'falha ao enviar'}`)
+        } finally {
+          setUploadingAnexoKey(null)
         }
       }
       setAnexosPendentes(restantes)
@@ -1093,55 +1120,59 @@ export function SolicitacaoCirurgiaPage() {
                 ))}
               </select>
             </Field>
-            <Field label="Data de envio">
-              <Input
-                id="sc-data-entrada"
-                type="date"
-                value={form.dataEntrada}
-                onChange={(event) => updateForm({ dataEntrada: event.target.value })}
-                className="h-10 bg-card"
-              />
-            </Field>
-            <Field label="Venc. hospital">
-              <Input
-                id="sc-venc-hospital"
-                type="date"
-                value={form.vencimentoHospital}
-                onChange={(event) => updateForm({ vencimentoHospital: event.target.value })}
-                className="h-10 bg-card"
-              />
-            </Field>
-            <Field label="Venc. convênio">
-              <Input
-                id="sc-venc-convenio"
-                type="date"
-                value={form.vencimentoConvenio}
-                onChange={(event) => updateForm({ vencimentoConvenio: event.target.value })}
-                className="h-10 bg-card"
-              />
-            </Field>
-            <Field label="Liminar">
-              <select
-                id="sc-liminar"
-                value={form.liminar ? 'sim' : 'nao'}
-                onChange={(event) => updateForm({ liminar: event.target.value === 'sim' })}
-                className={SELECT_CLASS}
-              >
-                <option value="nao">Não</option>
-                <option value="sim">Sim</option>
-              </select>
-            </Field>
-            <Field label="Parcial">
-              <select
-                id="sc-parcial"
-                value={form.parcial ? 'sim' : 'nao'}
-                onChange={(event) => updateForm({ parcial: event.target.value === 'sim' })}
-                className={SELECT_CLASS}
-              >
-                <option value="nao">Não</option>
-                <option value="sim">Sim</option>
-              </select>
-            </Field>
+            {!isMedico && (
+              <>
+                <Field label="Data de envio">
+                  <Input
+                    id="sc-data-entrada"
+                    type="date"
+                    value={form.dataEntrada}
+                    onChange={(event) => updateForm({ dataEntrada: event.target.value })}
+                    className="h-10 bg-card"
+                  />
+                </Field>
+                <Field label="Venc. hospital">
+                  <Input
+                    id="sc-venc-hospital"
+                    type="date"
+                    value={form.vencimentoHospital}
+                    onChange={(event) => updateForm({ vencimentoHospital: event.target.value })}
+                    className="h-10 bg-card"
+                  />
+                </Field>
+                <Field label="Venc. convênio">
+                  <Input
+                    id="sc-venc-convenio"
+                    type="date"
+                    value={form.vencimentoConvenio}
+                    onChange={(event) => updateForm({ vencimentoConvenio: event.target.value })}
+                    className="h-10 bg-card"
+                  />
+                </Field>
+                <Field label="Liminar">
+                  <select
+                    id="sc-liminar"
+                    value={form.liminar ? 'sim' : 'nao'}
+                    onChange={(event) => updateForm({ liminar: event.target.value === 'sim' })}
+                    className={SELECT_CLASS}
+                  >
+                    <option value="nao">Não</option>
+                    <option value="sim">Sim</option>
+                  </select>
+                </Field>
+                <Field label="Parcial">
+                  <select
+                    id="sc-parcial"
+                    value={form.parcial ? 'sim' : 'nao'}
+                    onChange={(event) => updateForm({ parcial: event.target.value === 'sim' })}
+                    className={SELECT_CLASS}
+                  >
+                    <option value="nao">Não</option>
+                    <option value="sim">Sim</option>
+                  </select>
+                </Field>
+              </>
+            )}
             <Field label="Observações do médico" className="md:col-span-3 xl:col-span-4">
               <textarea
                 id="sc-obs-medico"
@@ -1740,10 +1771,16 @@ export function SolicitacaoCirurgiaPage() {
                       ))}
                       {pendentes.map((item) => (
                         <li key={item.key} className="flex items-center justify-between gap-2 rounded border border-dashed bg-card px-2.5 py-1.5 text-xs">
-                          <span className="truncate" title={item.file.name}>
-                            {item.file.name}{' '}
-                            <span className="text-muted-foreground">
-                              ({Math.max(1, Math.round(item.file.size / 1024))} KB · a enviar)
+                          <span className="flex min-w-0 items-center gap-1.5" title={item.file.name}>
+                            {uploadingAnexoKey === item.key && (
+                              <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                            )}
+                            <span className="truncate">
+                              {item.file.name}{' '}
+                              <span className="text-muted-foreground">
+                                ({formatBytes(item.file.size)} ·{' '}
+                                {uploadingAnexoKey === item.key ? 'enviando…' : 'a enviar'})
+                              </span>
                             </span>
                           </span>
                           <button
@@ -1840,11 +1877,3 @@ function Field({
   )
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
-    reader.onerror = () => reject(new Error('falha ao ler o arquivo'))
-    reader.readAsDataURL(file)
-  })
-}
