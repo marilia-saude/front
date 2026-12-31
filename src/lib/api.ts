@@ -272,7 +272,11 @@ export const api = {
   },
 
   medicos: {
-    list: (filters?: string | { search?: string; especialidade?: string; status?: string }) => {
+    list: (
+      filters?:
+        | string
+        | { search?: string; especialidade?: string; status?: string; dataInicio?: string; dataFim?: string; sort?: string },
+    ) => {
       const params = typeof filters === 'string' ? { search: filters } : filters ?? {}
       return request<Medico[]>(`/medicos${query(params)}`)
     },
@@ -284,7 +288,11 @@ export const api = {
   },
 
   pacientes: {
-    list: (filters?: string | { search?: string; convenio?: string; medicoId?: string }) => {
+    list: (
+      filters?:
+        | string
+        | { search?: string; convenio?: string; medicoId?: string; dataInicio?: string; dataFim?: string; sort?: string },
+    ) => {
       const params = typeof filters === 'string' ? { search: filters } : filters ?? {}
       return request<Paciente[]>(`/pacientes${query(params)}`)
     },
@@ -489,5 +497,45 @@ export const api = {
       }),
     remove: (id: string) =>
       request<{ message: string; id: string; path: string }>(`/arquivos/${id}`, { method: 'DELETE' }),
+    /** Baixa o arquivo autenticado (funciona para Bunny e para o fallback no banco). */
+    downloadFile: async (id: string, inline = false): Promise<Blob> => {
+      const token = readToken()
+      const deviceId = getDeviceId()
+      let response: Response
+      try {
+        response = await fetch(`${API_PREFIX}/arquivos/${id}/download${inline ? '?inline=1' : ''}`, {
+          headers: {
+            'X-Device-Id': deviceId,
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        })
+      } catch {
+        throw new ApiError(friendlyMessage('', 0), 0)
+      }
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as Envelope<unknown> | null
+        throw new ApiError(
+          friendlyMessage('', response.status, payload?.message ?? undefined, payload?.code),
+          response.status,
+          payload ?? undefined,
+        )
+      }
+      return response.blob()
+    },
   },
+}
+
+/** Abre o arquivo salvo em nova aba (PDF/imagem inline) usando a rota autenticada. */
+export async function abrirArquivoSalvo(id: string): Promise<void> {
+  const janela = window.open('', '_blank')
+  try {
+    const blob = await api.arquivos.downloadFile(id, true)
+    const url = URL.createObjectURL(blob)
+    if (janela) janela.location.href = url
+    else window.location.href = url
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (cause) {
+    janela?.close()
+    throw cause
+  }
 }
